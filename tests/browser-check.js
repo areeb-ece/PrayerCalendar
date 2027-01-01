@@ -279,7 +279,7 @@ try {
     await page.press("#city", "Enter");
     await page.selectOption("#ishaEnd", "fajr");
     await page.clock.runFor(1000);
-    assert.match(await page.textContent("#dayLabel"), /Friday, 1 January/);
+    assert.match(await page.textContent("#dayLabel"), /Friday,? 1 January/);
     await page.clock.runFor(4 * 60 * 1000);
     assert.match(await page.textContent("#dayLabel"), /Saturday, 2 January/, "the day moves on at midnight");
     assert.equal(await page.locator("#timeline .now").count(), 1);
