@@ -281,7 +281,7 @@ try {
     await page.clock.runFor(1000);
     assert.match(await page.textContent("#dayLabel"), /Friday,? 1 January/);
     await page.clock.runFor(4 * 60 * 1000);
-    assert.match(await page.textContent("#dayLabel"), /Saturday, 2 January/, "the day moves on at midnight");
+    assert.match(await page.textContent("#dayLabel"), /Saturday,? 2 January/, "the day moves on at midnight");
     assert.equal(await page.locator("#timeline .now").count(), 1);
     await page.evaluate(() => localStorage.setItem("prayercalendar.settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("prayercalendar.settings")), range: { start: "2027-01-02", end: "2027-01-31" } })));
     await page.reload();
