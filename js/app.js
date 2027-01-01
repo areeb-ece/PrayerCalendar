@@ -19,7 +19,7 @@ function load() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   const s = C.mergeSettings(saved);
-  if (!s.place.tz) s.place.tz = BROWSER_TZ;
+  if (!s.place.tz && (s.place.lat === null || s.place.lon === null)) s.place.tz = BROWSER_TZ; // with coordinates, it's asked for
   // first visit: the paper size where the visitor is (Letter in the Americas that use it, A4 elsewhere)
   if (!saved || !saved.pdf) s.pdf.paper = /-(US|CA|MX|PH|CL|CO|VE|GT|CR|PA|DO|PR)$/i.test(navigator.language || "") ? "letter" : "a4";
   if (!C.parseDate(s.range.start) || !C.parseDate(s.range.end) || s.range.end < C.todayAt(s.place.tz)) {
@@ -36,7 +36,6 @@ function save() {
 function segs() { return document.querySelectorAll(".sd-seg[id]:not(#viewSeg)"); }
 function setSeg(el, v) { el.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === String(v)))); }
 
-const ADJUST = [["fajr", "Fajr"], ["sunrise", "Sunrise"], ["dhuhr", "Dhuhr"], ["asr", "Asr"], ["maghrib", "Maghrib"], ["isha", "Isha"]];
 const ALARMS = [["", "No reminder"], ["0", "At start"], ["5", "5 min before"], ["10", "10 min before"], ["15", "15 min before"], ["30", "30 min before"], ["60", "1 hour before"]];
 
 function build() {
@@ -45,9 +44,9 @@ function build() {
   try { zones = Intl.supportedValuesOf("timeZone"); } catch (e) {}
   for (const z of [BROWSER_TZ, "UTC", ...CITIES.map((c) => c[4])]) if (!zones.includes(z)) zones.push(z);
   zones.sort();
-  $("tz").innerHTML = zones.map((z) => `<option value="${esc(z)}">${esc(z.replace(/_/g, " "))}${z === BROWSER_TZ ? " (this device)" : ""}</option>`).join("");
+  $("tz").innerHTML = '<option value="" disabled>Choose a time zone</option>' + zones.map((z) => `<option value="${esc(z)}">${esc(z.replace(/_/g, " "))}${z === BROWSER_TZ ? " (this device)" : ""}</option>`).join("");
   $("cityList").innerHTML = CITIES.map((c) => `<option value="${esc(cityLabel(c))}"></option>`).join("");
-  $("adjust").innerHTML = ADJUST.map(([k, l]) => `<label class="sd-field"><span class="sd-label">${l}</span><span class="unit"><input class="sd-input sd-small sd-mono" type="number" step="1" min="-60" max="60" data-adjust="${k}"><i>min</i></span></label>`).join("");
+  $("adjust").innerHTML = C.ADJUST.map(([k, l]) => `<label class="sd-field"><span class="sd-label">${l}</span><span class="unit"><input class="sd-input sd-small sd-mono" type="number" step="1" min="-60" max="60" data-adjust="${k}"><i>min</i></span></label>`).join("");
   if (!C.hijri("2026-01-01")) { $("hijriF").hidden = true; $("presetRamadan").hidden = true; }
 }
 
@@ -120,8 +119,8 @@ function read(t) {
   else if (id === "calName") S.calName = v;
   else if (id === "dStart") S.range.start = v;
   else if (id === "dEnd") S.range.end = v;
-  else if (id === "elev") S.place.elevation = Math.max(0, num(v, 0));
-  else if (id === "tz") S.place.tz = v;
+  else if (id === "elev") { S.place.elevation = Math.max(0, num(v, 0)); settled = { ...S.place }; }
+  else if (id === "tz") { S.place.tz = v; settled = { ...S.place, chosen: true }; zoneFrom = ""; }
   else if (id === "lat" || id === "lon") readCoords(t);
   else if (t.dataset.adjust) S.adjust[t.dataset.adjust] = Math.round(num(v, 0));
   else if (t.closest("[data-ev]")) {
@@ -133,33 +132,57 @@ function read(t) {
   return true;
 }
 
-// Coordinates typed or pasted ("43.94, -78.89" into either field fills both).
+// The last place that was whole: its time zone and elevation hold for coordinates close to
+// it, so they aren't lost halfway through typing and aren't carried somewhere else.
+let settled = { ...S.place };
+let zoneFrom = ""; // the listed city a typed place took its time zone from
+const NEAR = 50; // km
+const isNear = (p, lat, lon) => p.lat !== null && p.lon !== null && C.distance(p.lat, p.lon, lat, lon) < NEAR;
+const elevationAt = (lat, lon) => (isNear(settled, lat, lon) ? settled.elevation || 0 : 0);
+
+// Coordinates typed or pasted ("43.94, -78.89" into either field fills both). The field
+// being typed in is left alone until it's done.
 function readCoords(t) {
-  const m = /^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(t.value);
-  if (m) { $("lat").value = m[1]; $("lon").value = m[2]; }
-  const lat = parseFloat($("lat").value), lon = parseFloat($("lon").value);
-  S.place.lat = isFinite(lat) ? lat : null;
-  S.place.lon = isFinite(lon) ? lon : null;
-  placeMsg = "";
-  S.place.name = S.place.lat !== null && S.place.lon !== null ? coordName(S.place.lat, S.place.lon) : "";
+  const c = C.parseCoords(t.value), p = S.place;
+  placeMsg = c && c.error ? "Those coordinates can't be read. Write them like 43.9455, -78.8968, with a point for decimals." : "";
+  if (c && c.lat !== undefined) { p.lat = c.lat; p.lon = c.lon; }
+  else if (t.id === "lat") p.lat = c && !c.error ? c.value : null;
+  else p.lon = c && !c.error ? c.value : null;
   $("city").value = "";
+  zoneFrom = "";
+  if (p.lat === null || p.lon === null) { p.name = ""; return; }
+  p.name = coordName(p.lat, p.lon);
+  if (Math.abs(p.lat) > 90) return; // the page says so
+  p.elevation = elevationAt(p.lat, p.lon);
+  const near = nearest(p.lat, p.lon, NEAR);
+  if (settled.tz && (isNear(settled, p.lat, p.lon) || (settled.chosen && settled.lat === null))) p.tz = settled.tz;
+  else if (near) { p.tz = near[4]; zoneFrom = cityLabel(near); }
+  else p.tz = ""; // asked for: the device's zone could be hours wrong
 }
 const coordName = (lat, lon) => `${Math.abs(lat).toFixed(2)}° ${lat < 0 ? "S" : "N"}, ${Math.abs(lon).toFixed(2)}° ${lon < 0 ? "W" : "E"}`;
 
 function pickCity(text, final) {
   const q = text.trim().toLowerCase();
   if (!q) return;
-  const c = CITIES.find((x) => cityLabel(x).toLowerCase() === q) || (final && CITIES.find((x) => x[0].toLowerCase() === q || cityLabel(x).toLowerCase().startsWith(q)));
+  let c = CITIES.find((x) => cityLabel(x).toLowerCase() === q);
+  if (!c && !final) return;
   if (!c) {
-    if (final) {
-      placeMsg = "That city isn't in the list. Enter its coordinates under Coordinates and time zone, or use your location.";
+    // part of a name is enough only when one city fits it
+    const named = CITIES.filter((x) => x[0].toLowerCase() === q);
+    const fits = named.length ? named : CITIES.filter((x) => cityLabel(x).toLowerCase().startsWith(q));
+    if (fits.length === 1) c = fits[0];
+    else {
+      placeMsg = named.length ? `There is more than one ${named[0][0]}. Pick ${named.map(cityLabel).join(" or ")}.`
+        : fits.length ? `Several cities start with “${text.trim()}”. Type more of the name, or pick one from the list.`
+          : "That city isn't in the list. Enter its coordinates under Coordinates and time zone, or use your location.";
       $("placeErr").textContent = placeMsg;
-      $("coordDisc").open = true;
+      if (!fits.length) $("coordDisc").open = true;
+      return;
     }
-    return;
   }
-  placeMsg = "";
-  S.place = { name: cityLabel(c), lat: c[2], lon: c[3], tz: c[4], elevation: S.place.elevation || 0 };
+  placeMsg = zoneFrom = "";
+  S.place = { name: cityLabel(c), lat: c[2], lon: c[3], tz: c[4], elevation: elevationAt(c[2], c[3]) };
+  settled = { ...S.place };
   $("city").value = cityLabel(c);
   changed();
 }
@@ -172,7 +195,9 @@ function locate() {
     $("btnLocate").disabled = false;
     const lat = +pos.coords.latitude.toFixed(4), lon = +pos.coords.longitude.toFixed(4);
     const near = nearest(lat, lon);
-    S.place = { name: near ? `Near ${near[0]}, ${near[1]}` : coordName(lat, lon), lat, lon, tz: BROWSER_TZ, elevation: S.place.elevation || 0 };
+    S.place = { name: near ? `Near ${near[0]}, ${near[1]}` : coordName(lat, lon), lat, lon, tz: BROWSER_TZ, elevation: elevationAt(lat, lon) };
+    settled = { ...S.place };
+    zoneFrom = "";
     $("city").value = "";
     changed();
     toast("Location set. It stays in this tab.");
@@ -182,11 +207,11 @@ function locate() {
     render();
   }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
 }
-// The list's city within 25 km, for naming a located place.
-function nearest(lat, lon) {
-  let best = null, bd = 25;
+// The list's nearest city within some distance: 25 km for naming a located place.
+function nearest(lat, lon, km = 25) {
+  let best = null, bd = km;
   for (const c of CITIES) {
-    const d = 6371 * Math.acos(Math.min(1, Math.sin(lat * Math.PI / 180) * Math.sin(c[2] * Math.PI / 180) + Math.cos(lat * Math.PI / 180) * Math.cos(c[2] * Math.PI / 180) * Math.cos((lon - c[3]) * Math.PI / 180)));
+    const d = C.distance(lat, lon, c[2], c[3]);
     if (d < bd) { bd = d; best = c; }
   }
   return best;
@@ -203,16 +228,10 @@ function preset(kind) {
 }
 
 // ── time at the place ────────────────────────────────────────────────────────
-const offsetFmt = {};
-function zoneOffset(t, tz) {
-  const f = offsetFmt[tz] || (offsetFmt[tz] = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
-  const p = Object.fromEntries(f.formatToParts(t).map((x) => [x.type, x.value]));
-  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(t / 1000) * 1000;
-}
 function localMidnight(date, tz) {
   const g = C.parseDate(date);
-  let t = g - zoneOffset(g, tz);
-  t = g - zoneOffset(t, tz);
+  let t = g - C.zoneOffset(g, tz);
+  t = g - C.zoneOffset(t, tz);
   return t;
 }
 const h12 = () => S.clock !== "24";
@@ -235,7 +254,9 @@ function render() {
   $("fajrErr").textContent = probs.fajrAngle || "";
   $("ishaErr").textContent = S.ishaMode === "angle" ? probs.ishaAngle || "" : "";
   $("maghribErr").textContent = S.maghribMode === "angle" ? probs.maghribAngle || "" : "";
-  for (const k of ["fajrAngle", "ishaAngle", "maghribAngle"]) $(k).setAttribute("aria-invalid", String(!!probs[k]));
+  $("tzHint").textContent = zoneFrom ? `The time zone of ${zoneFrom}, the nearest city in the list. Change it if the place keeps another.` : "";
+  for (const k of [...NUM, "ishaRamadan"]) $(k).setAttribute("aria-invalid", String(!!probs[k]));
+  document.querySelectorAll("[data-adjust]").forEach((i) => i.setAttribute("aria-invalid", String(Math.abs(S.adjust[i.dataset.adjust]) > 60)));
   $("dStart").setAttribute("aria-invalid", String(!!probs.range));
   $("dEnd").setAttribute("aria-invalid", String(!!probs.range));
   markPresets();
@@ -248,7 +269,10 @@ function render() {
 
   const w = C.windows(S);
   const list = C.events(S, w);
-  last = { w, list };
+  // the night before the first day runs into it: drawn on that day, though it isn't in the file
+  const eve = C.addDays(S.range.start, -1);
+  const before = C.events({ ...S, range: { start: eve, end: eve } });
+  last = { w, list, before };
   $("btnDownload").disabled = list.length === 0;
   $("btnPdf").disabled = !w.days.length;
   if (!selected || selected < S.range.start || selected > S.range.end) {
@@ -303,6 +327,10 @@ function notes(n) {
     const empty = {};
     for (const x of n.empty) { const [d, k] = x.split(" "); (empty[k] = empty[k] || []).push(d); }
     for (const [k, ds] of Object.entries(empty)) items.push(`${C.EVENT[k].title} has no time left on ${days(ds)}: with these settings it would end before it begins, so it's left out. ${k === "isha" ? "Try Isha ending at Fajr, or another rule under Night and high latitudes." : "Check the settings above."}`);
+    if (n.openMaghrib.length) items.push(`Maghrib ends at the middle of the night on ${days(n.openMaghrib)}, because Isha has no start to end it at.`);
+    if (n.lastNight.length) items.push(`On ${n.lastNight.map((d) => dayName(d, { day: "numeric", month: "short" })).join(", ")} Isha's end can't be worked out, because the sun doesn't rise or set the next day, so Isha is left out.`);
+    const lead = C.clockLead(S.range.start, S.place.lon, S.place.tz);
+    if (lead < -2.5 || lead > 5) items.unshift(`${S.place.tz.replace(/_/g, " ")} time doesn't fit these coordinates. Check the time zone under Coordinates and time zone.`);
     if (n.polar.length) items.push(`The sun doesn't rise or set on ${days(n.polar)}. Those days are left out.`);
   }
   $("notes").innerHTML = items.map((t) => `<li>${esc(t)}</li>`).join("");
@@ -320,7 +348,7 @@ function drawDay() {
   $("dNext").disabled = d >= S.range.end;
   const m0 = localMidnight(d, tz), m1 = localMidnight(C.addDays(d, 1), tz);
   const span = m1 - m0;
-  const evs = last.list.filter((e) => e.end > m0 && e.start < m1).sort((a, b) => a.start - b.start);
+  const evs = [...last.before, ...last.list].filter((e) => e.end > m0 && e.start < m1).sort((a, b) => a.start - b.start);
   const lanes = [];
   for (const e of evs) {
     let i = lanes.findIndex((end) => end <= e.start);
@@ -425,13 +453,21 @@ function openPdf() {
   $("pdfDlg").showModal();
 }
 let toastTimer = 0;
-function toast(msg) {
+function toast(msg, action) {
   const t = $("toast");
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = action.label;
+    b.addEventListener("click", () => { clearTimeout(toastTimer); hide(); action.run(); });
+    t.append(b);
+  }
+  const hide = () => { t.removeAttribute("data-open"); setTimeout(() => { if (!t.hasAttribute("data-open")) t.hidden = true; }, 300); };
   t.hidden = false;
   requestAnimationFrame(() => t.setAttribute("data-open", ""));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.removeAttribute("data-open"); setTimeout(() => { t.hidden = true; }, 300); }, 2600);
+  toastTimer = setTimeout(hide, action ? 10000 : 2600);
 }
 
 function moveDay(n) {
@@ -459,6 +495,10 @@ function wire() {
   side.addEventListener("change", (e) => {
     const t = e.target;
     if (t.id === "city") pickCity(t.value, true);
+    else if ((t.id === "lat" || t.id === "lon") && S.place.lat !== null && S.place.lon !== null) { // done typing: tidy the fields
+      if (S.place.tz) settled = { ...S.place };
+      fill();
+    }
   });
   $("city").addEventListener("keydown", (e) => { if (e.key === "Enter") pickCity(e.target.value, true); });
   side.addEventListener("click", (e) => {
@@ -467,16 +507,17 @@ function wire() {
     const seg = b.closest(".sd-seg[id]");
     if (seg && b.dataset.v !== undefined) {
       S[seg.id] = b.dataset.v;
+      if (/^(isha|maghrib)Mode$/.test(seg.id)) S.method = C.matchMethod(S);
       if (seg.id === "asr") eventRows();
       changed();
     } else if (b.dataset.preset) preset(b.dataset.preset);
     else if (b.id === "btnLocate") locate();
     else if (b.id === "btnReset") {
+      const before = S;
       try { localStorage.removeItem(KEY); } catch (err) {}
-      S = load();
-      eventRows();
-      changed();
-      toast("Settings reset.");
+      const swap = (s) => { S = s; settled = { ...S.place }; placeMsg = zoneFrom = ""; eventRows(); changed(); };
+      swap(load());
+      toast("Settings reset.", { label: "Undo", run: () => swap(before) });
     } else if (b.id === "btnPrivacy") $("privacyDlg").showModal();
   });
   // radio groups move with the arrow keys
@@ -561,4 +602,12 @@ render();
 // The clock line on today's timeline moves once a minute.
 let resized = 0;
 addEventListener("resize", () => { clearTimeout(resized); resized = setTimeout(() => { if (last) drawDay(); }, 150); });
-setInterval(() => { if (last && selected === C.todayAt(S.place.tz)) drawDay(); }, 60000);
+// At midnight the page moves on with it, if it was showing today.
+let day = C.todayAt(S.place.tz);
+setInterval(() => {
+  const now = C.todayAt(S.place.tz), was = day;
+  day = now;
+  if (!last) return;
+  if (now !== was && selected === was && now >= S.range.start && now <= S.range.end) { selected = now; render(); }
+  else if (selected === now) drawDay();
+}, 60000);

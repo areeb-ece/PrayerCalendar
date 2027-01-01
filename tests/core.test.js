@@ -216,3 +216,91 @@ test("saved settings are merged with the defaults, ignoring bad values", () => {
   assert.equal(s.events.fajr.title, "Fajr");
   assert.ok(!("bogus" in s));
 });
+
+test("Maghrib stays when Isha has no start, until the middle of the night", () => {
+  const s = settings({ lat: 51.51, lon: -0.13, tz: "Europe/London" }, "mwl", { range: { start: "2027-06-20", end: "2027-06-22" }, highLat: "none" });
+  const w = C.windows(s);
+  const mg = w.windows.filter((x) => x.key === "maghrib");
+  assert.equal(mg.length, 3);
+  for (const x of mg) {
+    const t = w.days.find((d) => d.date === x.date);
+    const sunrise = C.dayTimes(C.addDays(x.date, 1), s).sunrise;
+    assert.equal(x.start, Math.round(t.maghrib / MIN) * MIN);
+    assert.equal(x.end, Math.round((t.sunset + sunrise) / 2 / MIN) * MIN);
+  }
+  assert.ok(!w.windows.some((x) => x.key === "isha"));
+  assert.ok(!w.notes.missing.some((x) => x.endsWith("maghrib")));
+  assert.equal(w.notes.openMaghrib.length, 3);
+  s.highLat = "angle"; // with a rule, Maghrib ends where Isha begins as before
+  const r = C.windows(s).windows;
+  assert.equal(r.find((x) => x.key === "maghrib").end, r.find((x) => x.key === "isha").start);
+});
+
+test("the last day before the sun stops setting says why Isha is missing", () => {
+  const s = settings({ lat: 69.65, lon: 18.96, tz: "Europe/Oslo" }, "isna", { range: { start: "2027-05-15", end: "2027-05-20" } });
+  const n = C.windows(s).notes;
+  assert.deepEqual(n.lastNight, ["2027-05-17"]);
+  assert.ok(!n.missing.some((x) => x.startsWith("2027-05-17")));
+});
+
+test("a day is the place's own calendar day, on either side of the date line", () => {
+  const local = (t, tz) => C.todayAt(tz, t);
+  for (const [lat, lon, tz] of [[-13.83, -171.76, "Pacific/Apia"], [1.87, -157.4, "Pacific/Kiritimati"], [-21.14, -175.2, "Pacific/Tongatapu"], [-18.14, 178.44, "Pacific/Fiji"], [-14.28, -170.7, "Pacific/Pago_Pago"], [43.65, -79.38, "America/Toronto"], [-33.87, 151.21, "Australia/Sydney"], [52.9, 173.1, "America/Adak"], [39.47, 75.99, "Asia/Shanghai"]]) {
+    const t = C.dayTimes("2027-01-01", settings({ lat, lon, tz }));
+    for (const k of ["fajr", "sunrise", "zawal", "asr1", "maghrib"]) assert.equal(local(t[k], tz), "2027-01-01", `${tz} ${k}`);
+  }
+});
+
+test("coordinates are read as written, or refused", () => {
+  const two = (a) => { const r = C.parseCoords(a); return r && !r.error ? [r.lat, r.lon] : r; };
+  for (const t of ["43.9455, -78.8968", "43.9455 -78.8968", "43.9455,-78.8968", "43.9455, \u221278.8968", "(43.9455, -78.8968)", "43.9455\u00b0 N, 78.8968\u00b0 W", "43.9455N 78.8968W", "N 43.9455, W 78.8968", "78.8968 W, 43.9455 N", "43.9455; -78.8968"]) assert.deepEqual(two(t), [43.9455, -78.8968], t);
+  const dms = C.parseCoords("43\u00b056'43.8\"N 78\u00b053'48.5\"W");
+  assert.ok(Math.abs(dms.lat - 43.9455) < 1e-4 && Math.abs(dms.lon + 78.8968) < 1e-4);
+  assert.deepEqual(C.parseCoords("43.9455"), { value: 43.9455 });
+  assert.deepEqual(C.parseCoords("-78.9"), { value: -78.9 });
+  assert.deepEqual(C.parseCoords("78.9 W"), { value: -78.9 });
+  assert.equal(C.parseCoords("  "), null);
+  // a decimal comma, half a pair, two latitudes, out of range: say so rather than guess
+  for (const t of ["43,9455", "43,94", "43,9455, -78,8968", "43.9 N, 51.5 N", "95, 20", "43.9, 190", "abc", "43.9, x", "43.9455, -"]) assert.ok(C.parseCoords(t).error, t);
+});
+
+test("a method's name is only used when its numbers are", () => {
+  const s = settings({ lat: 43.65, lon: -79.38, tz: "America/Toronto" });
+  assert.match(C.methodSummary(s), /^ISNA/);
+  assert.equal(C.changesSummary(s), "");
+  s.ishaMode = "minutes";
+  assert.equal(C.matchMethod(s), "custom");
+  assert.match(C.methodSummary(s), /^Custom/);
+  C.applyMethod(s, "tehran");
+  assert.match(C.methodSummary(s), /^Institute of Geophysics/);
+  s.maghribMode = "sunset";
+  assert.equal(C.matchMethod(s), "custom");
+  C.applyMethod(s, "makkah");
+  assert.equal(C.matchMethod(s), "makkah");
+  s.ishaRamadan = 0;
+  assert.equal(C.matchMethod(s), "custom");
+  C.applyMethod(s, "isna");
+  s.maghribMode = "minutes";
+  s.maghribMinutes = 3;
+  assert.match(C.methodSummary(s), /^ISNA.*Maghrib 3 min after sunset/);
+  s.adjust.fajr = 10;
+  s.adjust.isha = -5;
+  s.dhuhrMinutes = 2;
+  s.place.elevation = 300;
+  s.rounding = "safe";
+  assert.equal(C.changesSummary(s), "Changed by hand: Fajr +10 min, Isha −5 min · Dhuhr 2 min after zawal · elevation 300 m · rounded cautiously");
+});
+
+test("minutes outside a field's limits stop the file, with the reason", () => {
+  const s = settings({ lat: 43.65, lon: -79.38, tz: "America/Toronto" }, "isna", { range: { start: "2027-01-01", end: "2027-01-02" } });
+  assert.deepEqual(C.problems(s), {});
+  s.mkSunset = 500;
+  assert.match(C.problems(s).mkSunset, /0 to 60/);
+  s.mkSunset = 60;
+  s.adjust.isha = -400;
+  assert.match(C.problems(s).adjust, /Isha.*60/);
+  s.adjust.isha = -60;
+  assert.deepEqual(C.problems(s), {});
+  s.place.tz = "";
+  assert.match(C.problems(s).tz, /time zone/);
+});

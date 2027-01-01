@@ -91,3 +91,11 @@ test("high-latitude days are marked and explained", () => {
   assert.ok(t.filter((x) => x[3] === "*").length >= 6);
   assert.ok(t.some((x) => x[3].startsWith("* From a high-latitude rule")));
 });
+
+test("the PDF says what was changed by hand, with a minus sign a reader can show", () => {
+  const s = settings();
+  C.applyMethod(s, "isna");
+  s.adjust.isha = -5;
+  const line = texts(latin1(timetablePdf(s))).map((t) => t[3]).find((t) => t.startsWith("Changed by hand"));
+  assert.equal(line, "Changed by hand: Isha \x965 min");
+});

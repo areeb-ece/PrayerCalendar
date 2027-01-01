@@ -211,3 +211,7 @@ input[type="date"].sd-input { font-family: var(--font-mono); }
   .evrow .sd-select { grid-column: 3; }
   .panel { padding: var(--sp-4); }
 }
+
+/* A toast's button (local: the master's toast is text only). */
+#toast button { min-height: 24px; margin-left: var(--sp-3); padding: 0 var(--sp-1); border: 0; background: none; color: inherit; font: inherit; font-weight: var(--fw-head); text-decoration: underline; cursor: pointer; }
+#toast button:focus-visible { outline: var(--ring-w) solid currentColor; outline-offset: 1px; }

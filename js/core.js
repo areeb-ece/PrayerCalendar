@@ -145,11 +145,41 @@ export function matchMethod(s) {
     if (m.maghrib ? s.maghribMode !== "angle" || s.maghribAngle !== m.maghrib : s.maghribMode === "angle") continue;
     if (s.method === k || s.method === "custom" || !METHODS[s.method]) return k;
   }
-  return METHODS[s.method] && sameAsMethod(s, s.method) ? s.method : "custom";
+  return "custom";
 }
-function sameAsMethod(s, k) {
-  const m = METHODS[k];
-  return m.fajr === s.fajrAngle && (m.ishaMinutes ? s.ishaMode === "minutes" && s.ishaMinutes === m.ishaMinutes : s.ishaMode === "angle" && s.ishaAngle === m.isha);
+
+// ── coordinates ──────────────────────────────────────────────────────────────
+// Reads typed or pasted coordinates: "43.9455, -78.8968", "43.9455° N, 78.8968° W" or
+// degrees, minutes and seconds. Returns { lat, lon } for a pair, { value } for one number,
+// null for nothing, and { error: true } for anything that could be misread.
+export function parseCoords(text) {
+  const t = String(text).replace(/[\u2212\u2013]/g, "-").replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201c\u201d\u2033]|''/g, '"').replace(/[()[\]]/g, " ").toUpperCase().trim();
+  if (!t) return null;
+  const bad = { error: true };
+  if (/^-?\d+,\d+$/.test(t)) return bad; // "43,94": a decimal comma or a pair
+  const one = `([NSEW]\\s*)?(-?\\d+(?:\\.\\d+)?)\\s*[°º]?\\s*(?:(\\d+(?:\\.\\d+)?)\\s*'\\s*(?:(\\d+(?:\\.\\d+)?)\\s*"\\s*)?)?([NSEW])?`;
+  const m = new RegExp(`^${one}(?:(?:\\s*[,;]\\s*|\\s+|(?<=[NSEW]))${one})?$`).exec(t);
+  if (!m) return bad;
+  const read = (i) => {
+    const before = (m[i] || "").trim(), side = before || m[i + 4] || "";
+    if (before && m[i + 4]) return null;
+    const v = Math.abs(+m[i + 1]) + (+m[i + 2] || 0) / 60 + (+m[i + 3] || 0) / 3600;
+    const minus = m[i + 1].startsWith("-");
+    if ((minus && side) || +m[i + 2] >= 60 || +m[i + 3] >= 60) return null; // "-43 S" says it twice
+    return { v: +(minus || side === "S" || side === "W" ? -v : v).toFixed(6), axis: !side ? "" : side === "N" || side === "S" ? "lat" : "lon" };
+  };
+  const a = read(1);
+  if (!a) return bad;
+  if (m[7] === undefined) return Math.abs(a.v) > (a.axis === "lat" ? 90 : 180) ? bad : { value: a.v };
+  const b = read(6);
+  if (!b || (a.axis && a.axis === b.axis)) return bad;
+  const [lat, lon] = a.axis === "lon" || b.axis === "lat" ? [b.v, a.v] : [a.v, b.v];
+  return Math.abs(lat) > 90 || Math.abs(lon) > 180 ? bad : { lat, lon };
+}
+
+// Kilometres between two places.
+export function distance(lat1, lon1, lat2, lon2) {
+  return 6371 * Math.acos(Math.min(1, sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1 - lon2)));
 }
 
 // ── dates ────────────────────────────────────────────────────────────────────
@@ -169,6 +199,20 @@ export function addYears(s, n) {
   return new Date(t).getUTCDate() === d ? isoDate(t) : isoDate(Date.UTC(y + n, m, 0));
 }
 export const weekday = (s) => new Date(parseDate(s)).getUTCDay();
+
+// How far a zone's clock is ahead of UTC at an instant, in milliseconds.
+const offsetFmt = {};
+export function zoneOffset(t, tz) {
+  const f = offsetFmt[tz] || (offsetFmt[tz] = new Intl.DateTimeFormat("en-US", { timeZone: tz || undefined, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+  const p = Object.fromEntries(f.formatToParts(t).map((x) => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(t / 1000) * 1000;
+}
+// Hours the zone's clock runs ahead of the sun at a place on a day, ignoring whole days.
+// Real zones stay within about an hour behind and three and a half ahead.
+export function clockLead(date, lon, tz) {
+  const h = zoneOffset(parseDate(date) + 12 * HOUR, tz) / HOUR - lon / 15;
+  return h - 24 * Math.round(h / 24);
+}
 
 // Today's date at a time zone.
 export function todayAt(tz, now = Date.now()) {
@@ -278,7 +322,10 @@ export function sunTimes(date, lat, lon, elevation, s) {
 // The day's times with the method's rules, high-latitude fallback and adjustments.
 // Returns UTC milliseconds and which times came from the high-latitude rule.
 export function dayTimes(date, s) {
-  const { lat, lon, elevation } = s.place;
+  const { lat, elevation } = s.place;
+  // Samoa and the Line Islands lie east of the date line but keep the date west of it: count
+  // their longitude the long way round, so the day is the one on the place's own calendar.
+  const lon = s.place.lon + 360 * Math.round((zoneOffset(parseDate(date) + 12 * HOUR, s.place.tz) / HOUR - s.place.lon / 15) / 24);
   const r = sunTimes(date, lat, lon, elevation, s);
   const adjusted = { fajr: false, isha: false };
   if (isNaN(r.sunrise) || isNaN(r.sunset)) return { date, polar: true, adjusted };
@@ -327,7 +374,7 @@ const roundTo = (t, how) => (isNaN(t) ? NaN : Math[how](t / MIN) * MIN);
 // Each: { key, date, start, end, info } with start/end in UTC ms, rounded to the minute.
 export function windows(s) {
   const out = [];
-  const notes = { adjustedFajr: [], adjustedIsha: [], polar: [], missing: [], empty: [] };
+  const notes = { adjustedFajr: [], adjustedIsha: [], polar: [], missing: [], empty: [], openMaghrib: [], lastNight: [] };
   const start = s.range.start, end = s.range.end;
   if (!parseDate(start) || !parseDate(end) || end < start) return { windows: out, days: [], notes };
   const days = [];
@@ -345,6 +392,8 @@ export function windows(s) {
     t.third = t.sunset + (nightLen * 2) / 3;
     t.nextFajr = next.fajr;
     days.push(t);
+    // the sun doesn't set (or rise) tomorrow, so this night has no end to measure to
+    if (next.polar) notes.lastNight.push(d);
 
     const safe = s.rounding === "safe";
     const put = (key, a, b, info) => {
@@ -352,7 +401,7 @@ export function windows(s) {
       // safe rounding: prayer windows shrink to whole minutes, makrooh windows grow
       const st = roundTo(a, !safe ? "round" : kind === "makrooh" ? "floor" : "ceil");
       const en = roundTo(b, !safe ? "round" : kind === "makrooh" ? "ceil" : "floor");
-      if (isNaN(st) || isNaN(en)) { notes.missing.push(d + " " + key); return; }
+      if (isNaN(st) || isNaN(en)) { if (!next.polar) notes.missing.push(d + " " + key); return; }
       // a window that closes before it opens (Isha past midnight far north, say) is noted, not drawn
       if (en <= st) { if (kind === "prayer") notes.empty.push(d + " " + key); return; }
       out.push({ key, date: d, start: st, end: en, info: info || null });
@@ -387,7 +436,14 @@ export function windows(s) {
       put("asr", asr, asrEnd);
     }
     if (s.mkSunset > 0) put("sunset", mkSet, t.sunset);
-    put("maghrib", t.maghrib, t.isha);
+    // Isha has no start where twilight never ends and no rule fills it in. Maghrib still began
+    // at sunset: it's kept, ending at the middle of the night, and noted.
+    let maghribEnd = t.isha;
+    if (isNaN(maghribEnd)) {
+      maghribEnd = (t.sunset + (next.polar ? t.sunrise + DAY : next.sunrise)) / 2;
+      notes.openMaghrib.push(d);
+    }
+    put("maghrib", t.maghrib, maghribEnd);
     put("isha", t.isha, s.ishaEnd === "fajr" ? t.nextFajr : s.ishaEnd === "third" ? t.third : t.midnight);
     put("third", t.third, t.nextFajr);
   }
@@ -474,12 +530,14 @@ export function makeIcs(s, list = events(s), now = Date.now()) {
 
 // ── checking the settings ────────────────────────────────────────────────────
 // Plain-English problems that stop a file being made, keyed by the field to fix.
+export const ADJUST = [["fajr", "Fajr"], ["sunrise", "Sunrise"], ["dhuhr", "Dhuhr"], ["asr", "Asr"], ["maghrib", "Maghrib"], ["isha", "Isha"]];
 export function problems(s) {
   const p = {};
   const { lat, lon, tz } = s.place;
   if (lat === null || lon === null || !isFinite(lat) || !isFinite(lon)) p.place = "Choose a city, use your location, or enter coordinates.";
   else if (Math.abs(lat) > 90 || Math.abs(lon) > 180) p.place = "Latitude runs from −90 to 90 and longitude from −180 to 180.";
-  if (tz && !validZone(tz)) p.tz = `"${tz}" isn't a time zone this browser knows.`;
+  if (!tz) { if (!p.place) p.tz = "Choose the time zone for these coordinates."; }
+  else if (!validZone(tz)) p.tz = `"${tz}" isn't a time zone this browser knows.`;
   const a = parseDate(s.range.start), b = parseDate(s.range.end);
   if (!a || !b) p.range = "Pick a first and last day.";
   else if (b < a) p.range = "The last day is before the first.";
@@ -487,6 +545,13 @@ export function problems(s) {
   for (const [k, lo, hi] of [["fajrAngle", 1, 30], ["ishaAngle", 1, 30], ["maghribAngle", 0, 20]]) {
     if (!(s[k] >= lo && s[k] <= hi)) p[k] = `Use an angle from ${lo}° to ${hi}°.`;
   }
+  for (const [k, label, lo, hi, used = true] of [["ishaMinutes", "Isha after Maghrib", 0, 300, s.ishaMode === "minutes"], ["ishaRamadan", "Isha in Ramadan", 0, 300, s.ishaMode === "minutes"],
+    ["maghribMinutes", "Maghrib after sunset", 0, 60, s.maghribMode === "minutes"], ["dhuhrMinutes", "Dhuhr after zawal", 0, 30], ["mkSunrise", "The sunrise makrooh time", 0, 60],
+    ["mkZawal", "The istiwa makrooh time", 0, 60, s.mkZawalMode === "minutes"], ["mkSunset", "The sunset makrooh time", 0, 60], ["startMinutes", "Event length", 1, 240, s.length === "start"]]) {
+    if (used && !(s[k] >= lo && s[k] <= hi)) p[k] = `${label}: use ${lo} to ${hi} minutes.`;
+  }
+  const far = ADJUST.filter(([k]) => !(Math.abs(s.adjust[k]) <= 60));
+  if (far.length) p.adjust = `Adjust ${far.map(([, l]) => l).join(", ")} by up to 60 minutes either way.`;
   return p;
 }
 function validZone(tz) {
@@ -530,7 +595,7 @@ export const fromRule = (t, col) => (col.key === "fajr" && t.adjusted.fajr) || (
 
 // One line saying how the times were worked out, for a printed timetable.
 export function methodSummary(s) {
-  const m = METHODS[s.method];
+  const m = METHODS[matchMethod(s)];
   const deg = (v) => `${+v.toFixed(2)}°`;
   const parts = [m ? m.label : "Custom"];
   const isha = s.ishaMode === "minutes" ? `Isha ${s.ishaMinutes} min after Maghrib${s.ishaRamadan ? ` (${s.ishaRamadan} in Ramadan)` : ""}` : `Isha ${deg(s.ishaAngle)}`;
@@ -539,4 +604,15 @@ export function methodSummary(s) {
   else if (s.maghribMode === "minutes" && s.maghribMinutes) parts.push(`Maghrib ${s.maghribMinutes} min after sunset`);
   parts.push({ shafii: "Asr: Mithl", hanafi: "Asr: Mithlain", both: "Asr: Mithl and Mithlain" }[s.asr]);
   return parts.join(" · ");
+}
+
+// What moved the times away from the method's own, for the same timetable ("" for nothing).
+export function changesSummary(s) {
+  const parts = [];
+  const moved = ADJUST.filter(([k]) => s.adjust[k]).map(([k, l]) => `${l} ${s.adjust[k] > 0 ? "+" : "−"}${Math.abs(s.adjust[k])} min`);
+  if (moved.length) parts.push(moved.join(", "));
+  if (s.dhuhrMinutes) parts.push(`Dhuhr ${s.dhuhrMinutes} min after zawal`);
+  if (s.place.elevation) parts.push(`elevation ${s.place.elevation} m`);
+  if (s.rounding === "safe") parts.push("rounded cautiously");
+  return parts.length ? "Changed by hand: " + parts.join(" · ") : "";
 }
