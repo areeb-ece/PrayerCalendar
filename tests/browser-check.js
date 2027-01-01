@@ -95,7 +95,8 @@ try {
     assert.ok(await page.isEnabled("#btnDownload"));
     assert.ok((await page.locator("#timeline .bar-ev").count()) >= 8, "the day's windows on the timeline");
     const names = await page.$$eval("#dayList .n", (n) => n.map((x) => x.textContent));
-    for (const n of ["Fajr", "Makrooh: sunrise", "Makrooh: istiwa", "Dhuhr", "Asr", "Makrooh: sunset", "Maghrib", "Isha"]) assert.ok(names.includes(n), `day list has ${n}`);
+    const noon = /^Friday/.test(await page.textContent("#dayLabel")) ? "Jumu'ah" : "Dhuhr"; // today's, so it depends on the day
+    for (const n of ["Fajr", "Makrooh: sunrise", "Makrooh: istiwa", noon, "Asr", "Makrooh: sunset", "Maghrib", "Isha"]) assert.ok(names.includes(n), `day list has ${n}`);
     await page.screenshot({ path: path.join(SHOTS, `${tag}-desktop-oshawa.png`) });
 
     // a year, both Asr times, the gap and the last third switched on
@@ -180,6 +181,117 @@ try {
     await page.click("#btnReset");
     assert.ok(await page.isVisible("#empty"), "reset forgets the place");
     await done("desktop");
+    await context.close();
+  }
+
+  // ── places: nothing is guessed silently, and nothing carries over ──
+  {
+    const { context, page, done } = await open({ width: 1360, height: 900 });
+    const cell = (n) => page.textContent(`#times tbody tr[data-date] td:nth-child(${n})`);
+    const settle = () => page.waitForTimeout(300);
+    const pick = async (c) => { await page.fill("#city", c); await page.press("#city", "Enter"); await settle(); };
+    // two cities called London: asked, not picked
+    await pick("London");
+    assert.ok(await page.isVisible("#empty"), "London alone picks nothing");
+    assert.match(await page.textContent("#placeErr"), /London, Canada or London, United Kingdom/);
+    await pick("London, United Kingdom");
+    assert.equal(await page.textContent("#tbPlace"), "London, United Kingdom");
+    await page.fill("#city", "B");
+    await page.press("#city", "Tab");
+    await settle();
+    assert.equal(await page.textContent("#tbPlace"), "London, United Kingdom", "one letter doesn't change the city");
+    await pick("toronto");
+    assert.equal(await page.textContent("#tbPlace"), "Toronto, Canada", "a name only one city has is enough");
+
+    // elevation belongs to the place it was given for
+    await page.click("#coordDisc summary");
+    await pick("Denver, United States");
+    await page.fill("#elev", "1600");
+    await settle();
+    await pick("Toronto, Canada");
+    assert.equal(await page.inputValue("#elev"), "0");
+
+    // coordinates typed key by key, in another zone than the device's
+    await page.fill("#lat", "");
+    await page.locator("#lat").pressSequentially("51.5074, -0.1278");
+    await page.press("#lat", "Tab");
+    await settle();
+    assert.deepEqual([await page.inputValue("#lat"), await page.inputValue("#lon"), await page.inputValue("#tz")], ["51.5074", "-0.1278", "Europe/London"]);
+    // nowhere near a listed city: asks for the zone before showing any time
+    await page.fill("#lat", "-51.69, -57.86");
+    await settle();
+    assert.equal(await page.inputValue("#tz"), "");
+    assert.match(await page.textContent("#tzErr"), /time zone/);
+    assert.ok(await page.isDisabled("#btnDownload"));
+    await page.reload();
+    await settle();
+    assert.ok(await page.isDisabled("#btnDownload"), "still asks after a reload");
+    await page.click("#coordDisc summary");
+    await page.selectOption("#tz", "Atlantic/Stanley");
+    await settle();
+    assert.ok(await page.isEnabled("#btnDownload"));
+    // a zone hours off the sun is pointed out, chosen or not
+    await page.selectOption("#tz", "Asia/Tokyo");
+    await settle();
+    assert.match(await page.textContent("#notes"), /Asia\/Tokyo time doesn't fit these coordinates/);
+    await page.selectOption("#tz", "Atlantic/Stanley");
+    await settle();
+    assert.doesNotMatch(await page.textContent("#notes"), /doesn't fit/);
+    // text it can't read never keeps half of the old place
+    await page.fill("#lat", "43,9455");
+    await settle();
+    assert.ok(await page.isVisible("#empty"));
+    assert.match(await page.textContent("#placeErr"), /43\.9455, -78\.8968/);
+
+    // Reset can be undone
+    await pick("Toronto, Canada");
+    await page.selectOption('[data-ev="fajr"] [data-ev-alarm]', "10");
+    await page.click("#btnReset");
+    assert.ok(await page.isVisible("#empty"));
+    await page.click("#toast button");
+    await settle();
+    assert.equal(await page.textContent("#tbPlace"), "Toronto, Canada");
+    assert.equal(await page.inputValue('[data-ev="fajr"] [data-ev-alarm]'), "10");
+    await page.reload();
+    await settle();
+    assert.equal(await page.textContent("#tbPlace"), "Toronto, Canada", "and saved again");
+
+    // a number outside its limits
+    await page.fill("#mkSunset", "500");
+    await settle();
+    assert.ok(await page.isDisabled("#btnDownload"));
+    assert.match(await page.textContent("#tbSub"), /0 to 60/);
+    assert.equal(await page.getAttribute("#mkSunset", "aria-invalid"), "true");
+    await page.fill("#mkSunset", "15");
+    await settle();
+    assert.ok(await page.isEnabled("#btnDownload"));
+    assert.ok(/AM/.test(await cell(2)));
+    await done("places");
+    await context.close();
+  }
+
+  // ── after midnight ──
+  {
+    const { context, page, done } = await open({ width: 1360, height: 900 });
+    await page.clock.install({ time: new Date("2027-01-01T23:58:00-05:00") });
+    await page.reload();
+    await page.fill("#city", "Toronto, Canada");
+    await page.press("#city", "Enter");
+    await page.selectOption("#ishaEnd", "fajr");
+    await page.clock.runFor(1000);
+    assert.match(await page.textContent("#dayLabel"), /Friday, 1 January/);
+    await page.clock.runFor(4 * 60 * 1000);
+    assert.match(await page.textContent("#dayLabel"), /Saturday, 2 January/, "the day moves on at midnight");
+    assert.equal(await page.locator("#timeline .now").count(), 1);
+    await page.evaluate(() => localStorage.setItem("prayercalendar.settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("prayercalendar.settings")), range: { start: "2027-01-02", end: "2027-01-31" } })));
+    await page.reload();
+    await page.clock.runFor(1000);
+    const open0 = await page.$eval("#timeline", (el) => {
+      const now = +el.querySelector(".now").getAttribute("x1");
+      return [...el.querySelectorAll(".k-isha rect")].some((r) => +r.getAttribute("x") <= now && +r.getAttribute("x") + +r.getAttribute("width") >= now);
+    });
+    assert.ok(open0, "last night's Isha is drawn while it's still open");
+    await done("midnight");
     await context.close();
   }
 

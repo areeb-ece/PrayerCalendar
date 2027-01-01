@@ -29,7 +29,7 @@ Prayer Calendar works out Islamic prayer times for a place you choose and export
 
 - Each prayer as an event lasting its whole window
   - Optionally the makrooh times and the gap between Fajr and Dhuhr
-- **Place:** pick from a built-in list of 135 cities, use your browser's location, or paste coordinates from a map. The time zone comes with the city (or your device), and can be changed. Optional elevation.
+- **Place:** pick from a built-in list of 135 cities, use your browser's location, or paste coordinates from a map. The time zone comes with the city, or from your device with "Use my location". For coordinates it comes from the nearest city in the list, or you're asked for it when none is close. It can always be changed. Optional elevation.
 - **Dates:** any range up to a year, with quick picks for the next 30 days, 3 months, the rest of the year, 12 months and the next Ramadan (from the Umm al-Qura calendar).
 - **Method:** ISNA, Muslim World League, Egyptian, Karachi, Umm al-Qura, Dubai, Qatar, Kuwait, Gulf, Singapore, Diyanet, UOIF, Russia, Tehran and Shia Ithna Ashari, or your own Fajr and Isha angles (or Isha a set number of minutes after Maghrib, with a separate Ramadan value). Maghrib at sunset, minutes after it, or at an angle.
 - **Asr:** Mithl (Shafi'i, Maliki, Hanbali), Mithlain (Hanafi), or **both at once**: two events, Asr (Mithl) and Asr (Mithlain), overlapping or split where the second begins, with Dhuhr ending at either.
