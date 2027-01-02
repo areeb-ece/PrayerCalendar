@@ -1,6 +1,6 @@
 # Prayer Calendar
 
-Prayer times for any location as a calendar file (.ics) or a printable timetable (PDF).
+See when each prayer opens and closes where you are, then add the times to your calendar (.ics) or print them (PDF).
 
 **Live:** [areeb-ece.github.io/PrayerCalendar](https://areeb-ece.github.io/PrayerCalendar/)
 
@@ -19,29 +19,29 @@ Prayer times for any location as a calendar file (.ics) or a printable timetable
 
 ## About
 
-Prayer Calendar works out Islamic prayer times for a place you choose and exports them as an `.ics` file for Google, Apple or Outlook Calendar, or as a printable PDF timetable. I made it to see my prayer windows on my calendar, find when I can catch each obligatory prayer, and plan ahead on busy days when a window is narrow. It is a static page with no build step, no framework and no server: everything is worked out in your browser tab.
+Prayer Calendar works out Islamic prayer times for a place you choose. It shows the day as one band of sky, with the prayer that's open now and when it closes, and exports the times as an `.ics` file for Google, Apple or Outlook Calendar, or as a printable month (PDF). I made it to see my prayer windows on my calendar, find when I can catch each obligatory prayer, and plan ahead on busy days when a window is narrow. It is a static page with no build step, no framework and no server: everything is worked out in your browser tab.
 
 ## Screenshots
 
-![Prayer times for Toronto: the day's prayer windows and makrooh times on a 24-hour timeline, above the timetable for the next 30 days](docs/images/screenshot.webp)
+![Prayer times for Toronto on January 1 at 3 PM: the day's prayer windows on a band of sky, with light falling from Asr, which is open until 4:51 PM](docs/images/screenshot.webp)
 
 ## Features
 
-- Each prayer as an event lasting its whole window
-  - Optionally the makrooh times and the gap between Fajr and Dhuhr
+- **Times:** the prayer that's open now, when it closes and how long is left. Every window of the day is drawn to scale from Fajr to the next Fajr; pick one to see its length and what it is. Below are the days of your range, with the times that open and close each prayer.
+- **Setup:** four questions on a first visit (where, method, Asr, dates). Every setting stays in one place after that.
 - **Place:** pick from a built-in list of 135 cities, use your browser's location, or paste coordinates from a map. The time zone comes with the city, or from your device with "Use my location". For coordinates it comes from the nearest city in the list, or you're asked for it when none is close. It can always be changed. Optional elevation.
-- **Dates:** any range up to a year, with quick picks for the next 30 days, 3 months, the rest of the year, 12 months and the next Ramadan (from the Umm al-Qura calendar).
-- **Method:** ISNA, Muslim World League, Egyptian, Karachi, Umm al-Qura, Dubai, Qatar, Kuwait, Gulf, Singapore, Diyanet, UOIF, Russia, Tehran and Shia Ithna Ashari, or your own Fajr and Isha angles (or Isha a set number of minutes after Maghrib, with a separate Ramadan value). Maghrib at sunset, minutes after it, or at an angle.
+- **Dates:** any range up to a year, with quick picks for the next 30 days, 3 months, 12 months (these three start from today at each visit), the rest of the year and the next Ramadan (from the Umm al-Qura calendar).
+- **Method:** ISNA, Muslim World League, Egyptian, Karachi, Umm al-Qura, Dubai, Qatar, Kuwait, Gulf, Singapore, Diyanet, UOIF, Russia, Tehran and Shia Ithna Ashari, or your own Fajr and Isha angles (or Isha a set number of minutes after Maghrib, with a separate Ramadan value). Maghrib at sunset, minutes after it, or at an angle. Each method shows its Fajr and Isha today where you are. Type your mosque's two times and the methods that give them are marked.
 - **Asr:** Mithl (Shafi'i, Maliki, Hanbali), Mithlain (Hanafi), or **both at once**: two events, Asr (Mithl) and Asr (Mithlain), overlapping or split where the second begins, with Dhuhr ending at either.
 - **Makrooh times:** sunrise (minutes after sunrise), istiwa (minutes before zawal, or from Dahwa Kubra, halfway between Fajr and sunset) and sunset (minutes before sunset).
 - **The gaps:** an event for the time between Fajr and Dhuhr, which starts after the sunrise makrooh time and stops at istiwa when those are in the file, and one for the last third of the night.
 - **Where windows end:** Asr at sunset or where the sunset makrooh time begins; Isha at midnight, the last third of the night or Fajr; the night measured from sunset to Fajr or to sunrise.
-- **High latitudes:** where the sky never gets dark enough for the Fajr or Isha angle, the twilight angle rule, one-seventh of the night or the middle of the night places them, or they're left out. Days that use a rule are marked.
+- **High latitudes:** where the sky never gets dark enough for the Fajr or Isha angle, the twilight angle rule, one-seventh of the night or the middle of the night places them, or they're left out. Times set by a rule are marked.
 - **Adjustments:** minutes after zawal for Dhuhr, and ± minutes for each time to match a mosque's timetable.
-- **The file:** switch each event on or off, rename it, add a reminder; Dhuhr can be called Jumu'ah on Fridays; prayer events can last the whole window or a set number of minutes; nearest or cautious rounding; free or busy; the place name and the day's times in each event's notes if you want them.
-- Day-by-day preview before you download.
-- **The timetable as a PDF:** the same days and times, black on white for printing, on Letter or A4, a page per month or months running on. Each page carries the place and how the times were worked out; Fridays are shaded and high-latitude days marked. Add a Hijri date column (with the Hijri months in each month's heading) and any of Ishraq, Istiwa, Zawal, the sunset makrooh time, midnight and the last third of the night.
-- Settings are saved in your browser. The look (theme, accent, corners, motion, night sky) comes from the gear menu shared with [areeb-ece.github.io](https://areeb-ece.github.io/) and its other tools.
+- **The calendar file:** each prayer as an event, with the makrooh times and the gaps if you want them. Switch each event on or off, rename it, add a reminder; Dhuhr can be called Jumu'ah on Fridays; prayer events can last the whole window or a set number of minutes; nearest or cautious rounding; free or busy; the place name and the day's times in each event's notes if you want them.
+- **The printed month:** black and grey on Letter or A4, a page per month or months running on, previewed on the page as it will print. Each page carries the first day's windows, the place and how the times were worked out. Fridays, clock changes and times set by a rule are marked. Add a Hijri date column and any of Ishraq, Istiwa, Zawal, the sunset makrooh time, midnight and the last third of the night.
+- Light and dark, following your system until you choose. The choice is shared with [areeb-ece.github.io](https://areeb-ece.github.io/) and its other tools.
+- Settings are saved in your browser.
 
 ### Privacy
 
@@ -65,17 +65,18 @@ The unit tests check the times against [adhan-js](https://github.com/batoulapps/
 **Project layout.**
 
 ```text
-index.html                 the page
-css/style.css              its layout (colours and components come from /design/)
-js/core.js                 the sun, the prayer times, the windows, the timetable's columns and the .ics file (no DOM)
-js/pdf.js                  the timetable as a PDF: a small PDF writer and the page layout (no DOM)
+index.html                 the page: times, calendar file, print and setup
+css/style.css              its tokens, components and layout
+js/core.js                 the sun, the prayer times, the windows, the day's view, the timetable's columns and the .ics file (no DOM)
+js/words.js                dates, times and sentences (no DOM)
+js/band.js                 the day drawn to scale, as SVG text (no DOM)
+js/pdf.js                  the printed month: a small PDF writer, the page layout and its preview (no DOM)
 js/cities.js               the city list
-js/app.js                  the page's controls, timeline and timetable
-js/theme.js                offline fallback for the shared design
-assets/design/             copy of the portfolio's tokens.css and ui.css, for offline use
-assets/fonts/              mononoki (Regular, Bold) and its OFL licence text
+js/app.js                  the page's controls and views
+js/theme.js                light and dark
+assets/fonts/              Commissioner (variable, Latin) and its OFL licence text
 assets/icon.svg            icon
-tests/                     core.test.js and pdf.test.js (node --test), browser-check.js (Playwright)
+tests/                     core, band and pdf tests (node --test), browser-check.js (Playwright)
 .github/workflows/test.yml CI
 ```
 
@@ -92,30 +93,27 @@ tests/                     core.test.js and pdf.test.js (node --test), browser-c
 There is no build step.
 
 ```bash
-npm run serve                 # http://localhost:8080 (the shared design needs the portfolio; see below)
+npm run serve                 # http://localhost:8080
 ```
 
 Or use the live page: [areeb-ece.github.io/PrayerCalendar](https://areeb-ece.github.io/PrayerCalendar/).
-
-The shared design is served from `/design/` on the portfolio; `assets/design/` and `js/theme.js` are the offline fallback.
 
 ### Tests
 
 ```bash
 npm test                      # unit tests (node --test)
 npm i --no-save playwright@1.56.1 && npx playwright install chromium
-npm run test:browser          # end-to-end check, offline fallback
-DESIGN_DIR=../areeb-ece.github.io/public/design npm run test:browser   # with the shared design
+npm run test:browser          # end-to-end check
 ```
 
 ## Usage
 
 No input file is needed. Open the page, then:
 
-1. Pick a city from the list (name, country, latitude, longitude and time zone are built in), or enter coordinates and a time zone.
-2. Set the date range and the calculation settings (method, Asr, makrooh times, gaps, adjustments).
-3. Check the day-by-day preview.
-4. Download the `.ics` calendar file or the PDF timetable.
+1. Pick a city (name, country, latitude, longitude and time zone are built in), use your location, or enter coordinates.
+2. Choose a method and an Asr, then the dates.
+3. Times shows today. Setup holds every other setting: makrooh times, where Isha ends, adjustments, clock and Hijri dates.
+4. Download the `.ics` file from Calendar file, or the PDF from Print.
 
 Check the times against your local mosque: methods and practice differ between communities, and this tool can't know which one yours follows.
 
@@ -127,7 +125,7 @@ features are planned for now.
 ## Credits
 
 - The PDF uses the reader's built-in Helvetica, so no font is embedded; its widths are Helvetica's published metrics.
-- [mononoki](https://github.com/madmalik/mononoki) by Matthias Tellen, SIL Open Font License (`assets/fonts/OFL-mononoki.txt`)
+- [Commissioner](https://github.com/kosbarts/Commissioner) by Kostas Bartsokas, SIL Open Font License (`assets/fonts/OFL-commissioner.txt`)
 - The calculation methods' angles are as their organisations publish them, in the form [adhan-js](https://github.com/batoulapps/adhan-js) and [PrayTimes.org](http://praytimes.org/) document them.
 
 ## Author

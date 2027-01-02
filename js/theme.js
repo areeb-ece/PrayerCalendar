@@ -1,20 +1,45 @@
-/* Fallbacks for the shared design (/design/, loaded just before this).
-   - When the master's tokens and components aren't there (opened offline, or from disk),
-     link this site's copy of them (assets/design/, copied from
-     areeb-ece.github.io/public/design/). A stylesheet earlier in <head> has already
-     applied by the time this runs, so checking one of its scales is enough.
-   - With no /design/theme.js at all, restore the saved light/dark sheet. */
+/* Light or dark, set before the first paint. The choice lives in design.settings, the one
+   localStorage entry every site on areeb-ece.github.io shares, and only its `theme` field is
+   ever written here. With nothing saved, the page follows the system, live. */
 (function () {
+  var KEY = "design.settings";
   var root = document.documentElement;
-  if (!getComputedStyle(root).getPropertyValue("--sp-4").trim()) {
-    ["tokens.css", "ui.css"].forEach(function (f) {
-      var l = document.createElement("link");
-      l.rel = "stylesheet";
-      l.href = "assets/design/" + f;
-      document.head.appendChild(l);
-    });
+  var system = matchMedia("(prefers-color-scheme: dark)");
+  // The named themes the sites used to share, by the color-scheme each one had.
+  var SCHEME = {
+    light: "light", ink: "light", sepia: "light", "solar-light": "light", rose: "light",
+    dark: "dark", void: "dark", console: "dark", amber: "dark", arctic: "dark", ocean: "dark",
+    forest: "dark", retro: "dark", "solar-dark": "dark", synthwave: "dark",
+  };
+  function read(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function shared() {
+    try { var s = JSON.parse(read(KEY)); return s && typeof s === "object" && !Array.isArray(s) ? s : {}; } catch (e) { return {}; }
   }
-  if (!window.SiteDesign) {
-    try { var t = localStorage.getItem("prayercalendar.theme"); if (t === "light" || t === "dark") root.dataset.theme = t; } catch (e) {}
+  // "auto" (the old "Match system") and anything unknown follow the system.
+  function saved() {
+    var t = shared().theme;
+    if (t === undefined) t = read("prayercalendar.theme"); // this page's own switch, from when the shared one didn't load
+    return Object.prototype.hasOwnProperty.call(SCHEME, t) ? SCHEME[t] : "";
   }
+  var chosen = saved();
+  var listeners = [];
+  function scheme() { return chosen || (system.matches ? "dark" : "light"); }
+  function apply() {
+    root.setAttribute("data-theme", scheme());
+    listeners.forEach(function (f) { f(scheme()); });
+  }
+  apply();
+  system.addEventListener("change", apply);
+  addEventListener("storage", function (e) { if (e.key === KEY || e.key === null) { chosen = saved(); apply(); } });
+  window.PrayerTheme = {
+    scheme: scheme,
+    onChange: function (f) { listeners.push(f); },
+    set: function (t) {
+      chosen = t;
+      var s = shared();
+      s.theme = t;
+      try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* storage blocked: this visit only */ }
+      apply();
+    },
+  };
 })();

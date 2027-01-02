@@ -266,13 +266,13 @@ test("coordinates are read as written, or refused", () => {
 
 test("a method's name is only used when its numbers are", () => {
   const s = settings({ lat: 43.65, lon: -79.38, tz: "America/Toronto" });
-  assert.match(C.methodSummary(s), /^ISNA/);
+  assert.match(C.methodName(s), /^ISNA/);
   assert.equal(C.changesSummary(s), "");
   s.ishaMode = "minutes";
   assert.equal(C.matchMethod(s), "custom");
-  assert.match(C.methodSummary(s), /^Custom/);
+  assert.match(C.source(s), /by a custom method \(Fajr 15°, Isha \d+ min after Maghrib/);
   C.applyMethod(s, "tehran");
-  assert.match(C.methodSummary(s), /^Institute of Geophysics/);
+  assert.match(C.source(s), /by the Institute of Geophysics/);
   s.maghribMode = "sunset";
   assert.equal(C.matchMethod(s), "custom");
   C.applyMethod(s, "makkah");
@@ -282,7 +282,7 @@ test("a method's name is only used when its numbers are", () => {
   C.applyMethod(s, "isna");
   s.maghribMode = "minutes";
   s.maghribMinutes = 3;
-  assert.match(C.methodSummary(s), /^ISNA.*Maghrib 3 min after sunset/);
+  assert.match(C.source(s), /by the ISNA.*Maghrib 3 min after sunset/);
   s.adjust.fajr = 10;
   s.adjust.isha = -5;
   s.dhuhrMinutes = 2;
