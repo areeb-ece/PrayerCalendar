@@ -1074,7 +1074,11 @@ function wire() {
       const ok = readStep(t);
       t._kept = ok ? "" : `${limits(t.id)} It\u2019s still ${numText(t.id, getNum(t.id))}.`;
       setTimeout(() => showStep(t.id), 0);
-    } else if ((t.id === "lat" || t.id === "lon") && !(e.relatedTarget && (e.relatedTarget.id === "lat" || e.relatedTarget.id === "lon"))) { clearTimeout(typing); readCoords(); }
+    } else if (t.id === "lat" || t.id === "lon") {
+      // moving on to the other half waits for it, unless this field already holds the pair
+      const to = e.relatedTarget && e.relatedTarget.id, pair = (C.parseCoords(t.value) || {}).lat !== undefined;
+      if (pair || (to !== "lat" && to !== "lon")) { clearTimeout(typing); readCoords(); }
+    }
     else if (t.hasAttribute("data-ev-title")) { const k = t.closest("[data-ev]").dataset.ev; if (!t.value.trim()) S.events[k].title = C.EVENT[k].title; clearTimeout(typing); setTimeout(changed, 0); }
     else if (["mineFajr", "mineIsha"].includes(t.id)) setTimeout(drawMethod, 0);
     else if (["dStart", "dEnd", "elev", "calName"].includes(t.id)) { clearTimeout(typing); setTimeout(changed, 0); }

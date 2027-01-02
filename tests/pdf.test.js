@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as C from "../js/core.js";
-import { timetablePdf, textWidth, PAPER } from "../js/pdf.js";
+import { timetablePdf, timetableSheets, textWidth, PAPER } from "../js/pdf.js";
 
 const latin1 = (bytes) => String.fromCharCode(...bytes);
 function settings(patch = {}) {
@@ -105,4 +105,46 @@ test("the PDF says what was changed by hand, with a minus sign a reader can show
   s.adjust.isha = -5;
   const line = texts(latin1(timetablePdf(s))).map((t) => t[3]).find((t) => t.startsWith("Changed by hand"));
   assert.equal(line, "Changed by hand: Isha \x965 min");
+});
+
+test("the preview is the PDF's own drawing, page for page", () => {
+  const s = settings(), w = C.windows(s), o = { hijri: true, monthPages: true, extras: { third: true } };
+  const pages = timetableSheets(s, w, o), pdf = latin1(timetablePdf(s, w, o));
+  assert.equal(pages.length, 3);
+  const drawn = texts(pdf).map((t) => t[3].replace(/\x92/g, "\u2019").replace(/\x96/g, "\u2013"));
+  const shown = pages.flatMap((p) => [...p.matchAll(/<text[^>]*>([^<]*)</g)].map((m) => m[1].replace(/&amp;/g, "&")));
+  assert.deepEqual(shown, drawn);
+  assert.doesNotMatch(pages.join(""), /\sstyle=|NaN|undefined/);
+});
+
+test("every month has the same row height, on both papers", () => {
+  const s = settings({ range: { start: "2027-02-01", end: "2027-03-31" } }); // the clock change adds a line to March alone
+  for (const paper of ["letter", "a4"]) {
+    const gaps = new Set();
+    for (const p of timetableSheets(s, C.windows(s), { paper, monthPages: true })) {
+      const ys = [...p.matchAll(/<text x="36" y="([\d.]+)"[^>]*>(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d+</g)].map((m) => +m[1]);
+      assert.ok(ys.length >= 28);
+      ys.slice(1).forEach((y, i) => gaps.add(Math.round((y - ys[i]) * 10) / 10));
+    }
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.11, `${paper}: ${[...gaps]}`);
+  }
+});
+
+test("a column that repeats its neighbour is named in that heading instead", () => {
+  const s = settings({ range: { start: "2027-01-01", end: "2027-01-31" } });
+  const heads = (o) => texts(latin1(timetablePdf(s, C.windows(s), { extras: o }))).map((t) => t[3]);
+  const merged = heads({ zawal: true, midnight: true });
+  assert.ok(merged.includes("zawal") || merged.includes("Dhuhr, zawal"));
+  assert.ok(!merged.includes("Zawal") && !merged.includes("Midnight"));
+  s.ishaEnd = "fajr";
+  assert.ok(heads({ midnight: true }).includes("Midnight"), "midnight is its own time when Isha ends at Fajr");
+});
+
+test("the page says how to read it, and marks the clock change", () => {
+  const s = settings({ range: { start: "2027-03-01", end: "2027-03-31" } });
+  const t = texts(latin1(timetablePdf(s))).map((x) => x[3]);
+  assert.ok(t.includes("Each prayer stays open until the next time in its row."));
+  assert.ok(t.includes("The dashed line is where clocks go forward 1 hour, on March 14."));
+  s.asrEnd = "makrooh";
+  assert.ok(texts(latin1(timetablePdf(s))).some((x) => /or until the time in its .ends. column/.test(x[3])), "true when Asr ends before Maghrib");
 });
