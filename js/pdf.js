@@ -209,3 +209,4 @@ export function timetablePdf(s, w = C.windows(s), opts = {}) {
   finish();
   return writePdf(pages, { width: PW, height: PH, title: `Prayer times · ${s.place.name || ""}`.replace(/ · $/, "") });
 }
+export function timetableSheets() { return []; }

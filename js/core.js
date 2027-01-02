@@ -66,7 +66,11 @@ export function defaultSettings() {
   events.sunrise.on = events.zawal.on = events.sunset.on = true;
   return {
     place: { name: "", lat: null, lon: null, tz: "", elevation: 0 },
-    range: { start: "", end: "" },
+    // preset: "30", "90" and "12" start from today at every visit; "year" and "ramadan" only
+    // name their dates; "ask" is an older save that may have been one of the moving ones
+    range: { start: "", end: "", preset: "" },
+    // a first visit answers four questions; older saves have answered them
+    setup: { method: true, asr: true, done: true },
     method: "isna",
     fajrAngle: 15,
     ishaMode: "angle", // "angle" or "minutes" after Maghrib
@@ -327,7 +331,7 @@ export function dayTimes(date, s) {
   // their longitude the long way round, so the day is the one on the place's own calendar.
   const lon = s.place.lon + 360 * Math.round((zoneOffset(parseDate(date) + 12 * HOUR, s.place.tz) / HOUR - s.place.lon / 15) / 24);
   const r = sunTimes(date, lat, lon, elevation, s);
-  const adjusted = { fajr: false, isha: false };
+  const adjusted = { fajr: false, isha: false, dark: !isNaN(r.fajr) && !(s.ishaMode === "angle" && isNaN(r.isha)) };
   if (isNaN(r.sunrise) || isNaN(r.sunset)) return { date, polar: true, adjusted };
 
   if (s.maghribMode === "sunset") r.maghrib = r.sunset;
@@ -405,6 +409,7 @@ export function windows(s) {
       // a window that closes before it opens (Isha past midnight far north, say) is noted, not drawn
       if (en <= st) { if (kind === "prayer") notes.empty.push(d + " " + key); return; }
       out.push({ key, date: d, start: st, end: en, info: info || null });
+      t[key + "End"] = b; // for the timetable's "ends" columns
     };
 
     const mkRise = t.sunrise + s.mkSunrise * MIN;
@@ -450,22 +455,138 @@ export function windows(s) {
   return { windows: out, days, notes };
 }
 
+// An event's name as it was given, or its own. jumuah: the day is a Friday called Jumu'ah.
+export function eventTitle(s, key, jumuah = false) {
+  const title = ((s.events[key] && s.events[key].title) || "").trim() || EVENT[key].title;
+  // "Dhuhr at work" becomes "Jumu'ah at work"; any other name for Dhuhr gives way to Jumu'ah
+  if (!jumuah) return title;
+  return /^Dhuhr\b/.test(title) ? title.replace(/^Dhuhr\b/, "Jumu'ah") : "Jumu'ah";
+}
+
 // The events that go in the file: the windows switched on, with titles and lengths.
 export function events(s, w = windows(s)) {
   const list = [];
-  const asrKeys = s.asr === "both" ? ["asr1", "asr2"] : ["asr"];
   for (const x of w.windows) {
-    if ((x.key === "asr" || x.key === "asr1" || x.key === "asr2") && !asrKeys.includes(x.key)) continue;
     const cfg = s.events[x.key];
     if (!cfg || !cfg.on) continue;
-    let title = (cfg.title || EVENT[x.key].title).trim() || EVENT[x.key].title;
-    // "Dhuhr at work" becomes "Jumu'ah at work"; any other name for Dhuhr gives way to Jumu'ah
-    if (x.info === "jumuah") title = /^Dhuhr\b/.test(title) ? title.replace(/^Dhuhr\b/, "Jumu'ah") : "Jumu'ah";
+    const title = eventTitle(s, x.key, x.info === "jumuah");
     const short = s.length === "start" && EVENT[x.key].kind === "prayer";
     const end = short ? x.start + Math.max(1, s.startMinutes) * MIN : x.end;
     list.push({ ...x, title, end, windowEnd: x.end, alarm: cfg.alarm });
   }
   return list;
+}
+
+// ── one day, as the page shows it ────────────────────────────────────────────
+// The sun's height above the horizon in degrees at an instant, and whether it's still
+// before its highest point, from the same position the times use.
+export function sunHeight(t, lat, lon) {
+  const { decl, eqt } = sun(t / DAY + 2440587.5);
+  const hour = wrap(t / HOUR + lon / 15 + eqt, 24) - 12;
+  return { height: asin(sin(lat) * sin(decl) + cos(lat) * cos(decl) * cos(hour * 15)), morning: hour < 0 };
+}
+// The sky's colour at an instant. up: whether the sun is over the horizon, which the day's
+// own sunrise and sunset decide.
+export function skyAt(t, place, up) {
+  const { height, morning } = sunHeight(t, place.lat, place.lon);
+  if (up) return height >= 10 ? "day" : morning ? "morning" : "low";
+  return height < -12 ? "night" : height < -6 ? "plum" : morning ? "rose" : "ember";
+}
+// The sky between two instants, minute by minute, with runs of one colour joined.
+export function skyRuns(from, to, place, up) {
+  const out = [];
+  for (let t = from; t < to; t += MIN) {
+    const sky = skyAt(t + MIN / 2, place, typeof up === "function" ? up(t + MIN / 2) : up);
+    const end = Math.min(t + MIN, to);
+    if (out.length && out[out.length - 1].sky === sky) out[out.length - 1].end = end;
+    else out.push({ sky, start: t, end });
+  }
+  return out;
+}
+
+// Where a day begins: its Fajr, or the middle of the night before it when it has none.
+function dayStart(t, before, s) {
+  if (!isNaN(t.fajr)) return roundTo(t.fajr, s.rounding === "safe" ? "ceil" : "round");
+  return roundTo(((before.polar ? t.sunset - DAY : before.sunset) + t.sunrise) / 2, "round");
+}
+const shownKeys = (s) => EVENTS.filter((e) => (e.key === "asr" ? s.asr !== "both" : e.key === "asr1" || e.key === "asr2" ? s.asr === "both" : e.kind !== "gap" || s.events[e.key].on)).map((e) => e.key);
+
+// One day from its Fajr to the next: the windows that are always shown, the optional ones
+// that are switched on, and where the day begins and ends. The file's switches for prayers
+// and makrooh times don't matter here.
+export function dayView(date, s) {
+  const on = (d) => windows({ ...s, range: { start: d, end: d } });
+  const w = on(date), t = w.days[0];
+  if (t.polar) return { date, polar: true, t, windows: [], notes: w.notes, from: NaN, to: NaN, after: null };
+  const tomorrow = addDays(date, 1), nw = on(tomorrow), next = nw.days[0];
+  const keys = shownKeys(s);
+  const dress = (x) => ({ ...x, kind: EVENT[x.key].kind, title: eventTitle(s, x.key, x.info === "jumuah"), up: x.start >= roundTo(t.sunrise, "floor") && x.end <= roundTo(t.sunset, "ceil") });
+  const list = w.windows.filter((x) => keys.includes(x.key)).map(dress);
+  for (const x of list) {
+    x.startByRule = (x.key === "fajr" && t.adjusted.fajr) || (x.key === "isha" && t.adjusted.isha);
+    x.endByRule = (x.key === "maghrib" && t.adjusted.isha && !isNaN(t.isha)) || (x.key === "isha" && s.ishaEnd === "fajr" && !!next.adjusted.fajr);
+  }
+  let to = next.polar ? roundTo((t.sunset + t.sunrise + DAY) / 2, "round") : dayStart(next, t, s);
+  for (const x of list) to = Math.max(to, x.end);
+  const first = nw.windows.find((x) => EVENT[x.key].kind === "prayer" && keys.includes(x.key));
+  return { date, polar: false, t, windows: list, notes: w.notes, from: dayStart(t, dayTimes(addDays(date, -1), s), s), to, after: first ? { ...dress(first), up: false } : null };
+}
+
+// The day whose view is on now: until Fajr that's still the day before.
+export function prayerDay(s, now = Date.now()) {
+  const d = todayAt(s.place.tz, now), t = dayTimes(d, s);
+  if (t.polar) return d;
+  const eve = addDays(d, -1), before = dayTimes(eve, s);
+  return !before.polar && now < dayStart(t, before, s) ? eve : d;
+}
+
+// What's open at an instant of a day's view: the prayer opened last (`prayer`), any other
+// prayer still open (`also`), the makrooh time it's in, and the next prayer.
+export function moment(v, now) {
+  const open = v.windows.filter((x) => now >= x.start && now < x.end);
+  const prayers = open.filter((x) => x.kind === "prayer");
+  const prayer = prayers.reduce((a, x) => (!a || x.start >= a.start ? x : a), null);
+  const makrooh = open.find((x) => x.kind === "makrooh") || null;
+  const next = v.windows.filter((x) => x.kind === "prayer" && x.start > now).reduce((a, x) => (!a || x.start < a.start ? x : a), null) || v.after;
+  return { prayer, also: prayers.find((x) => x !== prayer && x.end !== prayer.end) || null, makrooh, next, current: prayer || makrooh };
+}
+
+// The time left at which a window is close to closing: 20 minutes, or the last quarter of
+// a shorter window.
+export const CLOSING = 20 * MIN;
+export const isClosing = (w, now) => w.end - now <= Math.min(CLOSING, (w.end - w.start) / 4);
+
+// Where the place's clock changes between two instants: { at, minutes }, or null.
+export function clockChange(from, to, tz) {
+  const a = zoneOffset(from, tz), b = zoneOffset(to, tz);
+  if (a === b) return null;
+  let lo = from, hi = to;
+  while (hi - lo > MIN) {
+    const mid = Math.floor((lo + hi) / 2 / MIN) * MIN;
+    if (mid <= lo || mid >= hi) break;
+    if (zoneOffset(mid, tz) === a) lo = mid; else hi = mid;
+  }
+  return { at: hi, minutes: (b - a) / MIN };
+}
+// How many minutes the clock has moved by a day's daylight since the day before.
+export function clockShift(date, s) {
+  const noon = (d) => zoneOffset(parseDate(d) + 12 * HOUR - (s.place.lon / 15) * HOUR, s.place.tz);
+  return (noon(date) - noon(addDays(date, -1))) / MIN;
+}
+
+// ── the quick ranges ─────────────────────────────────────────────────────────
+export const MOVING = ["30", "90", "12"]; // these start from today at every visit
+export function presetRange(kind, today) {
+  if (kind === "30") return { start: today, end: addDays(today, 29) };
+  if (kind === "90") return { start: today, end: addDays(today, 89) };
+  if (kind === "12") return { start: today, end: addDays(addYears(today, 1), -1) };
+  if (kind === "year") return { start: today, end: today.slice(0, 4) + "-12-31" };
+  return nextRamadan(today);
+}
+// The moving range some dates could have been saved from, going by their length.
+export function presetOf(range) {
+  if (!parseDate(range.start) || !parseDate(range.end)) return "";
+  return MOVING.find((k) => presetRange(k, range.start).end === range.end) || "";
 }
 
 // ── the .ics file ────────────────────────────────────────────────────────────
@@ -494,6 +615,12 @@ const icsUtc = (t) => new Date(t).toISOString().replace(/[-:]/g, "").replace(/\.
 export function clock(t, tz, h12 = true) {
   if (isNaN(t)) return "–";
   return new Intl.DateTimeFormat("en-US", { timeZone: tz || undefined, hour: "numeric", minute: "2-digit", hour12: h12 }).format(t);
+}
+
+// The same time as its figures and, on a 12-hour clock, its half of the day.
+export function clockParts(t, tz, h12 = true) {
+  const [time, half = ""] = clock(t, tz, h12).split(/\s/);
+  return { time, half };
 }
 
 // A short id for the place, so files for two places don't overwrite each other's events.
@@ -567,21 +694,34 @@ export const EXTRA_COLUMNS = [
   { key: "ishraq", label: "Ishraq", hint: "the sunrise makrooh time ends", how: "ceil" },
   { key: "istiwa", label: "Istiwa", hint: "the istiwa makrooh time begins", how: "floor" },
   { key: "zawal", label: "Zawal", hint: "true noon", how: "round" },
-  { key: "mkSet", label: "Sunset mk.", hint: "the sunset makrooh time begins", how: "floor" },
+  { key: "mkSet", label: "Sunset makrooh", hint: "the sunset makrooh time begins", how: "floor" },
   { key: "midnight", label: "Midnight", hint: "halfway through the night", how: "floor" },
   { key: "third", label: "Last third", hint: "the last third of the night begins", how: "ceil" },
 ];
-const DAY_ORDER = ["fajr", "sunrise", "ishraq", "istiwa", "zawal", "dhuhr", "asr1", "asr2", "mkSet", "maghrib", "isha", "midnight", "third"];
+const DAY_ORDER = ["fajr", "sunrise", "ishraq", "istiwa", "zawal", "dhuhr", "asr1", "dhuhrEnd", "asr2", "mkSet", "asrEnd", "asr2End", "maghrib", "isha", "ishaEnd", "midnight", "third"];
+const EXTRA_EVENT = { mkSet: "sunset", third: "third" }; // the extra columns an event names
 
-// The timetable's columns in the order of the day: the prayers and sunrise, Asr once
-// or twice, and any of EXTRA_COLUMNS switched on in `extras` ({ key: true }).
-export function tableColumns(s, extras = {}) {
-  const asr = s.asr === "both"
-    ? [{ key: "asr1", label: "Asr (Mithl)", how: "ceil" }, { key: "asr2", label: "Asr (Mithlain)", how: "ceil" }]
-    : [{ key: s.asr === "hanafi" ? "asr2" : "asr1", label: "Asr", how: "ceil" }];
-  const cols = [{ key: "fajr", label: "Fajr", how: "ceil" }, { key: "sunrise", label: "Sunrise", how: "floor" }, { key: "dhuhr", label: "Dhuhr", how: "ceil" },
-    ...asr, { key: "maghrib", label: "Maghrib", how: "ceil" }, { key: "isha", label: "Isha", how: "ceil" },
-    ...EXTRA_COLUMNS.filter((x) => extras[x.key]).map(({ key, label, how }) => ({ key, label, how }))];
+// The timetable's columns in the order of the day: the prayers, sunrise and where Isha ends,
+// so each time closes the one before it. Where a setting breaks that on any of `days`
+// (windows().days), a column says where Dhuhr or Asr ends. Asr is there once or twice, with
+// any of EXTRA_COLUMNS switched on in `extras` ({ key: true }). Renamed events keep their name.
+export function tableColumns(s, extras = {}, days = []) {
+  const both = s.asr === "both";
+  const asr = both ? ["asr1", "asr2"] : [s.asr === "hanafi" ? "asr2" : "asr1"];
+  const name = (k) => eventTitle(s, k);
+  const asrName = both ? "Asr" : name("asr");
+  const cols = [{ key: "fajr", label: name("fajr"), how: "ceil" }, { key: "sunrise", label: "Sunrise", how: "floor" }, { key: "dhuhr", label: name("dhuhr"), how: "ceil" },
+    ...asr.map((k) => ({ key: k, label: both ? name(k) : asrName, how: "ceil" })),
+    { key: "maghrib", label: name("maghrib"), how: "ceil" }, { key: "isha", label: name("isha"), how: "ceil" }, { key: "ishaEnd", label: `${name("isha")} ends`, how: "floor" }];
+  const apart = (end, next) => days.some((t) => Math.abs(t[end] - t[next]) >= 1000);
+  if (apart("dhuhrEnd", asr[0])) cols.push({ key: "dhuhrEnd", label: `${name("dhuhr")} ends`, how: "floor", ends: true });
+  const asrEnd = both ? "asr2End" : "asrEnd";
+  if (apart(asrEnd, "maghrib")) cols.push({ key: asrEnd, label: `${asrName} ends`, how: "floor", ends: true });
+  for (const x of EXTRA_COLUMNS) {
+    if (!extras[x.key]) continue;
+    const e = EXTRA_EVENT[x.key], named = e && name(e) !== EVENT[e].title;
+    cols.push({ key: x.key, label: named ? name(e) : x.label, how: x.how, extra: true });
+  }
   return cols.sort((x, y) => DAY_ORDER.indexOf(x.key) - DAY_ORDER.indexOf(y.key));
 }
 
@@ -594,17 +734,27 @@ export function columnTime(t, col, s) {
 // Whether a cell's time came from the high-latitude rule.
 export const fromRule = (t, col) => (col.key === "fajr" && t.adjusted.fajr) || (col.key === "isha" && t.adjusted.isha);
 
-// One line saying how the times were worked out, for a printed timetable.
-export function methodSummary(s) {
-  const m = METHODS[matchMethod(s)];
+// The method by name. One chosen as Custom stays Custom while its numbers are left alone.
+export const methodKey = (s) => (s.method === "custom" ? "custom" : matchMethod(s));
+export const methodName = (s) => (METHODS[methodKey(s)] || { label: "Custom" }).label;
+// The method's numbers: "Fajr 15°, Isha 15°".
+export function methodNumbers(s) {
   const deg = (v) => `${+v.toFixed(2)}°`;
-  const parts = [m ? m.label : "Custom"];
-  const isha = s.ishaMode === "minutes" ? `Isha ${s.ishaMinutes} min after Maghrib${s.ishaRamadan ? ` (${s.ishaRamadan} in Ramadan)` : ""}` : `Isha ${deg(s.ishaAngle)}`;
-  parts.push(`Fajr ${deg(s.fajrAngle)}, ${isha}`);
+  const parts = [`Fajr ${deg(s.fajrAngle)}`];
+  parts.push(s.ishaMode === "minutes" ? `Isha ${s.ishaMinutes} min after Maghrib${s.ishaRamadan ? `, ${s.ishaRamadan} in Ramadan` : ""}` : `Isha ${deg(s.ishaAngle)}`);
   if (s.maghribMode === "angle") parts.push(`Maghrib ${deg(s.maghribAngle)}`);
   else if (s.maghribMode === "minutes" && s.maghribMinutes) parts.push(`Maghrib ${s.maghribMinutes} min after sunset`);
-  parts.push({ shafii: "Asr: Mithl", hanafi: "Asr: Mithlain", both: "Asr: Mithl and Mithlain" }[s.asr]);
-  return parts.join(" · ");
+  return parts.join(", ");
+}
+// Whether any time was moved by minutes.
+export const movedByHand = (s) => !!s.dhuhrMinutes || ADJUST.some(([k]) => s.adjust[k]);
+// How the times were worked out, for the page and the printed month. A named method doesn't
+// list its angles. changed: says so when a time was moved by hand.
+export function source(s, { changed = false } = {}) {
+  const named = methodKey(s) !== "custom", extra = s.maghribMode === "minutes" && s.maghribMinutes;
+  const by = named ? `the ${methodName(s)} method${extra ? ` with Maghrib ${s.maghribMinutes} min after sunset` : ""}` : `a custom method (${methodNumbers(s)})`;
+  const asr = { shafii: "Mithl", hanafi: "Mithlain", both: "Mithl and Mithlain" }[s.asr];
+  return `Worked out from the sun's position by ${by}${changed && movedByHand(s) ? ", changed by hand" : ""}, with Asr by ${asr}. Your mosque's times may differ.`;
 }
 
 // What moved the times away from the method's own, for the same timetable ("" for nothing).
