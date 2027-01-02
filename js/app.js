@@ -344,7 +344,7 @@ function drawDays(d, t0, problem) {
     $("mNext").disabled = ui.month === months[months.length - 1];
   }
 
-  const key = [version, ui.month, t0, wide.matches, innerWidth < 960 ? innerWidth : ""].join("|"), table = $("times");
+  const key = [version, ui.month, t0, wide.matches, innerWidth].join("|"), table = $("times");
   if (table._key !== key) {
     table._key = key;
     const on = table.contains(document.activeElement) && document.activeElement.dataset.date;
@@ -380,14 +380,18 @@ function buildTable(table, w, days, heads, t0) {
   // on a phone the extra ends, and the second Asr, go on a second line of the row
   const extra = all.filter((c) => c.ends || (S.asr === "both" && c.key === "asr2")), last = all.filter((c) => extra.includes(c) || c.key === "ishaEnd");
   let second, cols, h;
-  const hijri = S.hijri && !!C.hijri(days[0].date), date = phone ? 0 : hijri ? 192 : 96;
+  const hijri = S.hijri && !!C.hijri(days[0].date);
+  // the Hijri column is as wide as its longest month name, where one shows
+  const named = hijri && !phone ? days.map((t) => C.hijri(t.date)).filter((x, i) => !i || x.day === 1).map((x) => `${x.day} ${C.HIJRI_MONTHS[x.month - 1]}`) : [];
+  const hijriWidth = named.length ? Math.max(96, 12 + Math.ceil(Math.max(...named.map((x) => measure(x, 15))))) : 0;
+  table.style.setProperty("--hijri", `${hijriWidth}px`);
   const cell = (t, c, half) => {
     const v = C.columnTime(t, c, S);
     if (isNaN(v)) return "\u2013";
     const p = C.clockParts(v, S.place.tz, S.clock !== "24"), rule = C.fromRule(t, c);
     return p.time + (p.half && p.half !== half ? `<span class="half">${p.half}</span>` : "") + (rule ? '<span aria-hidden="true">*</span><span class="vh"> set by a rule</span>' : "");
   };
-  const full = $("days").clientWidth || innerWidth - 32, room = phone ? full * 0.855 : full - date;
+  const full = $("days").clientWidth || innerWidth - 32, room = phone ? full * 0.855 : full - 96 - hijriWidth;
   const cellWidth = (t, c, i, size, squeeze) => {
     const v = C.columnTime(t, c, S);
     if (isNaN(v)) return 0;

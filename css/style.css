@@ -348,7 +348,7 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   .tt th { letter-spacing: 0; padding-block: 10px; }
   .tt th small { font-size: var(--t-note); }
   .tt th:first-child { width: 96px; }
-  .tt .hj { text-align: start; color: var(--ink-2); font-size: var(--t-small); width: 96px; }
+  .tt .hj { text-align: start; color: var(--ink-2); font-size: var(--t-small); width: var(--hijri); }
   .tt tr[aria-selected="true"] td.hj { font-weight: 400; }
   .today, .act { position: sticky; top: var(--s5); align-self: start; }
   .su { padding-block: var(--s6) var(--s8); display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: var(--between); align-content: start; grid-template-rows: repeat(8, min-content) 1fr; }

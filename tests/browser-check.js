@@ -587,8 +587,9 @@ const checks = {
     const bad = [];
     await Promise.all(Object.entries(cases).map(async ([name, patch]) => {
       const { page, done, settle } = await open(DESKTOP, { at: "2027-01-01T15:00:00-05:00", settings: saved(patch) });
-      for (const width of [320, 360, 390, 768, 960, 1024, 1100, 1280, 1440]) {
+      for (const width of [1440, 1280, 1100, 1024, 960, 768, 390, 360, 320, 1024, 1440]) { // narrower and wider, with the page open
         await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(150); // the page's clock is held: let the resize reach it first
         await settle();
         const { gap, broken } = await page.evaluate(() => {
           const edge = (el) => { // of the text that shows
@@ -607,6 +608,8 @@ const checks = {
           const broken = [...document.querySelectorAll("#times thead th")].filter((th) => own.includes(th.firstChild.textContent)).filter((th) => { const r = document.createRange(); r.selectNode(th.firstChild); return r.getClientRects().length > 1; }).map((th) => th.textContent);
           return { gap, broken };
         });
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        if (over > 1) bad.push(`${name} at ${width} px: scrolls sideways by ${over} px`);
         if (gap < 2) bad.push(`${name} at ${width} px: two times are ${gap.toFixed(1)} px apart`);
         if (broken.length) bad.push(`${name} at ${width} px: ${broken} breaks inside a word`);
       }
