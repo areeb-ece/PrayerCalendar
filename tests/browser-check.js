@@ -587,9 +587,11 @@ const checks = {
     const bad = [];
     await Promise.all(Object.entries(cases).map(async ([name, patch]) => {
       const { page, done, settle } = await open(DESKTOP, { at: "2027-01-01T15:00:00-05:00", settings: saved(patch) });
+      await page.evaluate(() => addEventListener("resize", () => { window.__width = innerWidth; }));
       for (const width of [1440, 1280, 1100, 1024, 960, 768, 390, 360, 320, 1024, 1440]) { // narrower and wider, with the page open
         await page.setViewportSize({ width, height: 900 });
-        await page.waitForTimeout(150); // the page's clock is held: let the resize reach it first
+        // the page's clock is held, so its resize timer runs in settle(), once it has the event
+        while ((await page.evaluate(() => window.__width)) !== width) await new Promise((r) => setTimeout(r, 10));
         await settle();
         const { gap, broken } = await page.evaluate(() => {
           const edge = (el) => { // of the text that shows
