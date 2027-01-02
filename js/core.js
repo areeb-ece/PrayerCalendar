@@ -459,7 +459,8 @@ export function events(s, w = windows(s)) {
     const cfg = s.events[x.key];
     if (!cfg || !cfg.on) continue;
     let title = (cfg.title || EVENT[x.key].title).trim() || EVENT[x.key].title;
-    if (x.info === "jumuah") title = title.replace(/^Dhuhr\b/, "Jumu'ah");
+    // "Dhuhr at work" becomes "Jumu'ah at work"; any other name for Dhuhr gives way to Jumu'ah
+    if (x.info === "jumuah") title = /^Dhuhr\b/.test(title) ? title.replace(/^Dhuhr\b/, "Jumu'ah") : "Jumu'ah";
     const short = s.length === "start" && EVENT[x.key].kind === "prayer";
     const end = short ? x.start + Math.max(1, s.startMinutes) * MIN : x.end;
     list.push({ ...x, title, end, windowEnd: x.end, alarm: cfg.alarm });

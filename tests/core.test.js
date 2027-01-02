@@ -304,3 +304,17 @@ test("minutes outside a field's limits stop the file, with the reason", () => {
   s.place.tz = "";
   assert.match(C.problems(s).tz, /time zone/);
 });
+
+test("Friday's name holds when Dhuhr is renamed", () => {
+  const s = settings({ lat: 43.9, lon: -78.87 }, "isna", { range: { start: "2026-11-05", end: "2026-11-06" } }); // Thursday and Friday
+  const names = () => C.events(s).filter((e) => e.key === "dhuhr").map((e) => e.title);
+  s.events.dhuhr.title = "Zuhr";
+  assert.deepEqual(names(), ["Zuhr", "Jumu'ah"]);
+  s.events.dhuhr.title = "Dhuhr at work"; // only the prayer's name changes
+  assert.deepEqual(names(), ["Dhuhr at work", "Jumu'ah at work"]);
+  s.events.dhuhr.title = "  ";
+  assert.deepEqual(names(), ["Dhuhr", "Jumu'ah"]);
+  s.events.dhuhr.title = "Zuhr";
+  s.jumuah = false;
+  assert.deepEqual(names(), ["Zuhr", "Zuhr"]);
+});
