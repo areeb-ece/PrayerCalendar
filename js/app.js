@@ -345,14 +345,16 @@ function drawDays(d, t0, problem) {
   }
 
   const key = [version, ui.month, t0, wide.matches, innerWidth].join("|"), table = $("times");
+  let on = "";
   if (table._key !== key) {
     table._key = key;
-    const on = table.contains(document.activeElement) && document.activeElement.dataset.date;
+    on = table.contains(document.activeElement) && document.activeElement.dataset.date;
     buildTable(table, w, days, months.length > 1 && !long, t0);
-    if (on) { const tr = table.querySelector(`tr[data-date="${on}"]`); if (tr) tr.focus({ preventScroll: true }); }
   }
   const rows = $$("tr[data-date]", table), sel = rows.find((r) => r.dataset.date === d), stop = sel || rows.find((r) => r.dataset.date === t0) || rows[0];
   rows.forEach((r) => { r.setAttribute("aria-selected", String(r === sel)); r.tabIndex = r === stop ? 0 : -1; });
+  const held = on && rows.find((r) => r.dataset.date === on); // the focus stays on its day when the list is laid out again
+  if (held) held.focus({ preventScroll: true });
 }
 
 // The width of a time in tabular figures, which the canvas can't set: measured on the page.
@@ -453,10 +455,11 @@ function toDay(d, { focus = false } = {}) {
 // Brings a day clear of the headings that stick over it and the phone's navigation. Measured
 // here because older browsers don't apply scroll-margin to table rows.
 function showRow(tr) {
-  const r = tr.getBoundingClientRect(), nav = $("nav").getBoundingClientRect();
+  const r = tr.getBoundingClientRect(), under = tr.nextElementSibling, nav = $("nav").getBoundingClientRect();
   const top = $("times").tHead.getBoundingClientRect().height, foot = wide.matches || getComputedStyle($("nav")).position !== "fixed" ? innerHeight : nav.top;
+  const bottom = under && under.matches(".sub") ? under.getBoundingClientRect().bottom : r.bottom;
   if (r.top < top) scrollBy(0, r.top - top);
-  else if (r.bottom > foot) scrollBy(0, r.bottom - foot);
+  else if (bottom > foot) scrollBy(0, bottom - foot);
 }
 // Brings the day's heading, and so the light under it, into view.
 const toPanel = () => scrollTo({ top: Math.max(0, $$(".day")[0].getBoundingClientRect().top + scrollY - 8), behavior: calm.matches ? "auto" : "smooth" });

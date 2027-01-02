@@ -383,8 +383,10 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   .nav { position: static; order: 3; flex: 1 0 100%; border-bottom: 1.5px solid var(--ink); border-top: 0; }
   body.has-nav { padding-bottom: 0; }
 }
+@media (max-width: 389px) { .tt .tod { padding-inline: 3px; margin-inline-start: -5px; letter-spacing: -.03em; } }
 @media (max-width: 359px) {
   .tt td:first-child { font-size: 12.5px; letter-spacing: -.02em; }
+  .tt .tod { padding-inline: 2px; margin-inline-start: -5px; }
   .tt th { letter-spacing: -.03em; }
   .tt td:first-child small { font-size: 11px; }
   .ev .e { grid-template-columns: 24px minmax(0, 1fr); }

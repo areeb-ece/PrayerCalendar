@@ -171,7 +171,7 @@ function layout(s, w, opts) {
       const shift = i ? C.clockShift(t.date, s) : 0;
       if (shift) p.notes.push(...lines(`The dashed line is where clocks go ${shift > 0 ? "forward" : "back"} ${Math.abs(shift) === 60 ? "1 hour" : Math.abs(shift) + " minutes"}, on ${T.monthDay(t.date, t.date)}.`));
     });
-    if (p.days.some((t) => !t.polar && cols.some((c) => isNaN(C.columnTime(t, c, s))))) p.notes.push(...lines("A dash means that the sky gives no such time that day."));
+    if (p.days.some((t) => !t.polar && cols.some((c) => isNaN(C.columnTime(t, c, s))))) p.notes.push(...lines("A dash means there is no such time that day with these settings."));
     p.notes.push("areeb-ece.github.io/PrayerCalendar");
   }
   const foot = Math.max(3, ...sheets.map((p) => p.notes.length));

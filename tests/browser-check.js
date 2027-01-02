@@ -583,12 +583,12 @@ const checks = {
     const june = { place: OSLO, range: { start: "2027-06-01", end: "2027-06-30", preset: "" } };
     const long = { events: { dhuhr: { on: true, title: "Zuhr congregation downtown", alarm: "" }, maghrib: { on: true, title: "Maghrib at Masjid Al-Istiqamah", alarm: "" } } };
     const both = { asr: "both", dhuhrEnd: "mithlain" };
-    const cases = { plain: {}, hours24: { clock: "24" }, hijri: { hijri: true }, hijri24: { hijri: true, clock: "24" }, both: { ...both, hijri: true }, all: { ...both, hijri: true, clock: "24", asrEnd: "makrooh" }, oslo: june, oslo24: { ...june, clock: "24" }, osloBoth: { ...june, ...both, hijri: true }, long, longBoth: { ...long, ...both } };
+    const cases = { plain: {}, today: { range: { start: "2027-01-20", end: "2027-01-31", preset: "" } }, hours24: { clock: "24" }, hijri: { hijri: true }, hijri24: { hijri: true, clock: "24" }, both: { ...both, hijri: true }, all: { ...both, hijri: true, clock: "24", asrEnd: "makrooh" }, oslo: june, oslo24: { ...june, clock: "24" }, osloBoth: { ...june, ...both, hijri: true }, long, longBoth: { ...long, ...both } };
     const bad = [];
     await Promise.all(Object.entries(cases).map(async ([name, patch]) => {
-      const { page, done, settle } = await open(DESKTOP, { at: "2027-01-01T15:00:00-05:00", settings: saved(patch) });
+      const { page, done, settle } = await open(DESKTOP, { at: `2027-01-${name === "today" ? 20 : "01"}T15:00:00-05:00`, settings: saved(patch) });
       await page.evaluate(() => addEventListener("resize", () => { window.__width = innerWidth; }));
-      for (const width of [1440, 1280, 1100, 1024, 960, 768, 390, 360, 320, 1024, 1440]) { // narrower and wider, with the page open
+      for (const width of [1440, 1280, 1100, 1024, 960, 768, 390, 375, 360, 320, 1024, 1440]) { // narrower and wider, with the page open
         await page.setViewportSize({ width, height: 900 });
         // the page's clock is held, so its resize timer runs in settle(), once it has the event
         while ((await page.evaluate(() => window.__width)) !== width) await new Promise((r) => setTimeout(r, 10));
@@ -598,7 +598,8 @@ const checks = {
             const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
             const list = [];
             while (walk.nextNode()) if (!walk.currentNode.parentElement.closest(".vh")) { r.selectNode(walk.currentNode); list.push(r.getBoundingClientRect()); }
-            return list;
+            const box = el.querySelector(".tod"); // the box around today counts from its border
+            return box ? [...list, box.getBoundingClientRect()] : list;
           };
           let gap = 99;
           for (const tr of document.querySelectorAll("#times tr[data-date]")) {
@@ -620,19 +621,26 @@ const checks = {
     assert.deepEqual(bad, []);
   },
   async focus() {
-    for (const size of [DESKTOP, PHONE]) {
-      const { page, done, settle } = await open(size, { at: "2027-01-01T15:00:00-05:00", settings: saved() });
+    for (const [size, patch] of [[DESKTOP, {}], [PHONE, {}], [PHONE, { asr: "both", dhuhrEnd: "mithlain" }]]) {
+      const { page, done, settle } = await open(size, { at: "2027-01-01T15:00:00-05:00", settings: saved(patch) });
       await settle();
       await page.focus('#times tr[tabindex="0"]');
-      await page.keyboard.press("End");
-      for (let i = 0; i < 29; i++) {
-        await page.keyboard.press("ArrowUp");
+      const keys = [...Array(29).fill("ArrowDown"), ...Array(29).fill("ArrowUp")];
+      for (const [i, key] of keys.entries()) {
+        await page.keyboard.press(key);
         const [top, head, bottom, foot] = await page.evaluate(() => {
-          const a = document.activeElement.getBoundingClientRect(), nav = document.getElementById("nav").getBoundingClientRect();
-          return [a.top, document.querySelector("#times th").getBoundingClientRect().bottom, a.bottom, nav.top > 100 ? nav.top : innerHeight];
+          const on = document.activeElement, a = on.getBoundingClientRect(), sub = on.nextElementSibling, nav = document.getElementById("nav").getBoundingClientRect();
+          return [a.top, document.querySelector("#times th").getBoundingClientRect().bottom, (sub && sub.matches(".sub") ? sub.getBoundingClientRect() : a).bottom, nav.top > 100 ? nav.top : innerHeight];
         });
         assert.ok(top >= head - 1 && bottom <= foot + 1, `press ${i + 1} at ${size.width} px: the chosen day is hidden (${[top, head, bottom, foot]})`);
       }
+      const day = await page.evaluate(() => document.activeElement.dataset.date);
+      await page.evaluate(() => addEventListener("resize", () => { window.__width = innerWidth; }));
+      const width = size.width > 960 ? 900 : 1000; // over to the other layout
+      await page.setViewportSize({ width, height: 900 });
+      while ((await page.evaluate(() => window.__width)) !== width) await new Promise((r) => setTimeout(r, 10));
+      await settle();
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.date), day, "the focus stays on its day");
       await done("focus");
     }
   },
