@@ -123,12 +123,14 @@ export function band(v, o) {
     if (w.kind === "makrooh") { const ww = Math.max(3, b - a); s += `<rect class="mk" fill="url(#${id})" x="${r1(b - ww)}" y="${base - m.low}" width="${r1(ww)}" height="${m.low}"/>`; }
     else { for (const r of C.skyRuns(w.start, w.end, o.place, w.up)) s += sky(r, base - m.low, m.low); s += `<rect class="edge" x="${r1(a + 1)}" y="${base - m.low}" width="${r1(Math.max(1, b - a - 2))}" height="${m.low}"/>`; }
   }
+  // the lines first, so a name they'd cross keeps its plain ground
+  const yOf = (l) => top - (m.wide ? 11 : 8) - l.row * m.row;
   for (const l of ls) {
-    const y = top - (m.wide ? 11 : 8) - l.row * m.row, c = r1(l.c);
+    const y = yOf(l), c = r1(l.c);
     if (l.tick) s += `<path class="tick" d="M${r1(l.at)} ${y + 4}V${base}"/>`;
     else if (l.row) s += `<path class="lead" d="M${c} ${y + 4}V${top}"/>`;
-    s += `<text class="${l.on ? "on" : ""}" x="${c}" y="${y}">${esc(l.text)}</text>`;
   }
+  for (const l of ls) s += `<text class="${l.on ? "on" : ""}" x="${r1(l.c)}" y="${yOf(l)}">${esc(l.text)}</text>`;
   if (o.now != null && o.now >= v.from && o.now < v.to) {
     const n = r1(x(o.now));
     s += `<path class="now-gap" d="M${n} ${top - 3}V${base + 1}"/><path class="now" d="M${n} ${top - 4}V${base + 1}"/>`;
@@ -158,7 +160,7 @@ export function ruler(w, v, { W, now, s, id = "ruler-hatch" }) {
   const label = !!mk && mk !== w && !(now != null && now >= mk.start);
   if (label) g += `<text x="${r1(W - m.gut)}" y="${y + (m.wide ? 28 : 20)}" text-anchor="end">Makrooh from ${esc(time(mk.start, s))}</text>`;
   if (now != null) {
-    const n = Math.max(m.gut + 14, Math.min(X(now), W - m.gut - 14));
+    const n = Math.max(26, Math.min(X(now), W - 26));
     g += `<path class="at" d="M${r1(X(now))} ${y - th - 5}V${y + 1}"/><text class="now" x="${r1(n)}" y="${y - th - 10}" text-anchor="middle">Now</text>`;
   }
   return { svg: g, height: H, label };

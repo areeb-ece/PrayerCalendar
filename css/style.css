@@ -73,6 +73,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: var(--gut); top: -100px; z-index: 9; background: var(--bg); padding: var(--s3) var(--s4); }
 .skip:focus { top: var(--s2); }
+#figure { position: absolute; visibility: hidden; font-size: 100px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wrap { padding-inline: var(--gut); }
 .num { font-variant-numeric: tabular-nums; }
 .quiet { color: var(--ink-2); }
@@ -99,7 +100,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .fld { display: grid; gap: 6px; align-content: start; }
 .fld > span:first-child { font-weight: 600; font-size: var(--t-small); }
 .lg { font-weight: 600; font-size: var(--t-small); margin-bottom: var(--s2); }
-.in { min-height: 48px; width: 100%; padding: 8px 14px; border: 1.5px solid var(--edge); border-radius: var(--r); background-color: var(--bg); color: var(--ink); transition: border-color var(--quick); }
+.in { min-height: 48px; width: 100%; min-width: 0; padding: 8px 14px; border: 1.5px solid var(--edge); border-radius: var(--r); background-color: var(--bg); color: var(--ink); transition: border-color var(--quick); }
 .in:hover { border-color: var(--ink); }
 .in::placeholder { color: var(--ink-2); opacity: 1; }
 .in[aria-invalid="true"] { border: 2px solid var(--bad); }
@@ -158,7 +159,7 @@ body.has-nav { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
 #zoneOff { padding-block: var(--s2) var(--s3); }
 .cast { display: block; width: 100%; height: 112px; overflow: visible; }
 #cast { cursor: pointer; }
-.cast text { font: 500 var(--t-name) var(--font); fill: var(--ink-2); text-anchor: middle; }
+.cast text { font: 500 var(--t-name) var(--font); fill: var(--ink-2); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
 .cast text.on { font-weight: 700; fill: var(--ink); }
 .sky-night { fill: var(--sky-night); } .sky-plum { fill: var(--sky-plum); } .sky-rose { fill: var(--sky-rose); }
 .sky-morning { fill: var(--sky-morning); } .sky-day { fill: var(--sky-day); } .sky-low { fill: var(--sky-low); } .sky-ember { fill: var(--sky-ember); }
@@ -210,7 +211,7 @@ body.has-nav { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
 
 /* ── the days ─────────────────────────────────────────── */
 .hdline { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.months { display: flex; gap: var(--s2); align-items: center; flex: 1 1 260px; max-width: 320px; }
+.months { display: flex; gap: var(--s2); align-items: center; flex: 1 1 260px; }
 .months label { flex: 1; } .months .in { min-height: 44px; padding-block: 6px; }
 #days > .look { margin-bottom: var(--s5); }
 .tt { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
@@ -232,7 +233,12 @@ body.has-nav { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
 .tt tr:focus-visible { outline-offset: -1px; }
 .tt .tod { display: inline-block; border: 1.5px solid var(--ink); border-radius: 4px; padding: 1px 5px; margin-inline-start: -6px; }
 .tt td:first-child small.hj1 { display: block; }
-.tt tr.sub td, .tt tr.sub td:first-child { height: 22px; text-align: end; font-size: var(--t-note); font-weight: 400; vertical-align: top; letter-spacing: 0; color: var(--ink-2); }
+.tt tr.sub td, .tt tr.sub td:first-child { height: 22px; text-align: end; font-size: var(--t-note); font-weight: 400; vertical-align: top; letter-spacing: 0; color: var(--ink-2); white-space: normal; padding-bottom: 4px; }
+.tt tr.sub span { white-space: nowrap; }
+.tt.dense tr[data-date] td { font-size: 12px; letter-spacing: -.045em; }
+.tt.dense tr[data-date] td:first-child { font-size: 13px; }
+.tt th:not(:first-child) { padding-inline-start: 4px; }
+.tt.dense th { font-size: 10.5px; letter-spacing: -.03em; }
 .tt tr.brk td { height: auto; padding: 10px 0; text-align: start; font-size: var(--t-small); white-space: normal; border-top: 2px dashed var(--edge); cursor: default; letter-spacing: 0; }
 .tt tr.month td { height: auto; padding: var(--s6) 0 var(--s2); text-align: start; font-size: var(--t-h2); font-weight: 600; letter-spacing: -.005em; line-height: 1.2; cursor: default; }
 .tt td.words { text-align: start; letter-spacing: 0; white-space: normal; }
@@ -338,9 +344,12 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   .lit.tight .ruler { bottom: -30px; }
   .two, .pg { grid-template-columns: var(--side) minmax(0, 1fr); gap: 80px; }
   .two { padding-block: var(--s7) var(--s8); }
+  .months { max-width: 320px; }
   .tt td { letter-spacing: 0; height: 38px; }
   .tt th { letter-spacing: 0; padding-block: 10px; }
   .tt th small { font-size: var(--t-note); }
+  .tt.dense tr[data-date] td, .tt.dense tr[data-date] td:first-child { font-size: 15px; letter-spacing: -.02em; }
+  .tt.dense th { font-size: 12px; letter-spacing: 0; }
   .tt th:first-child { width: 96px; }
   .tt .hj { text-align: start; color: var(--ink-2); font-size: var(--t-small); width: 96px; }
   .tt tr[aria-selected="true"] td.hj { font-weight: 400; }

@@ -76,3 +76,17 @@ export function about(w, s) {
   }
   return "";
 }
+
+// AM or PM under a heading only where it starts, and under every heading when the order is
+// unusual. main: what most of a column's times are; a time that differs carries its own.
+export function halves(cols, days, s) {
+  const half = (t, c) => C.clockParts(C.columnTime(t, c, s), s.place.tz, s.clock !== "24").half;
+  const main = cols.map((c) => {
+    const n = { AM: 0, PM: 0 };
+    for (const t of days) if (!t.polar && !isNaN(C.columnTime(t, c, s))) n[half(t, c)]++;
+    return n.PM > n.AM ? "PM" : n.AM ? "AM" : "";
+  });
+  const seen = main.filter(Boolean), turns = seen.filter((h, i) => i && h !== seen[i - 1]).length;
+  const usual = seen[0] === "AM" && turns <= 2; // AM, then PM, then past midnight
+  return { main, show: main.map((h, i) => !!h && (!usual || h !== main.slice(0, i).filter(Boolean).pop())) };
+}

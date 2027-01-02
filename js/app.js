@@ -324,14 +324,6 @@ function rangeBox(problem, t0) {
   refill($("rangeBtns"), btns, "data-range");
 }
 
-// AM or PM under a heading only where it starts; under every one when the order is unusual.
-function halves(cols, days) {
-  const half = (t, c) => C.clockParts(C.columnTime(t, c, S), S.place.tz, S.clock !== "24").half;
-  const main = cols.map((c) => { const n = {}; for (const t of days) if (!isNaN(t[c.key])) { const h = half(t, c); n[h] = (n[h] || 0) + 1; } return (n.PM || 0) > (n.AM || 0) ? "PM" : n.AM ? "AM" : ""; });
-  const seen = main.filter(Boolean), usual = seen.filter((h, i) => i && h !== seen[i - 1]).length <= 1 && seen[0] !== "PM";
-  return { main, show: main.map((h, i) => !usual || h !== main[i - 1]) };
-}
-
 function drawDays(d, t0, problem) {
   rangeBox(problem, t0);
   const bad = !!problem;
@@ -363,11 +355,27 @@ function drawDays(d, t0, problem) {
   rows.forEach((r) => { r.setAttribute("aria-selected", String(r === sel)); r.tabIndex = r === stop ? 0 : -1; });
 }
 
+// The width of a time in tabular figures, which the canvas can't set: measured on the page.
+function figures(text, size, squeeze) {
+  const n = text.replace(/\D/g, "").length;
+  return (n * $("figure").getBoundingClientRect().width * size) / 2000 + (text.length - n) * measure(":", size, true) - text.length * squeeze * size;
+}
+// Widths for the columns: the same gap between the times everywhere, as wide as fits, and no
+// heading wider than its column.
+function shareOut(cols, room) {
+  const at = (g) => cols.map((c) => Math.max(c.cell + g, c.head + 5));
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  let lo = 0, hi = room;
+  for (let i = 0; i < 30; i++) { const g = (lo + hi) / 2; if (sum(at(g)) > room) hi = g; else lo = g; }
+  const list = at(lo), over = room - sum(list);
+  return { list: list.map((w) => Math.max(1, w + over / list.length)), gap: lo };
+}
+
 function buildTable(table, w, days, heads, t0) {
   const all = C.tableColumns(S, {}, w.days), phone = !wide.matches;
   // on a phone the extra ends, and the second Asr, go on a second line of the row
   const second = phone ? all.filter((c) => c.ends || (S.asr === "both" && c.key === "asr2")) : [];
-  const cols = all.filter((c) => !second.includes(c)), h = halves(cols, days);
+  const cols = all.filter((c) => !second.includes(c)), h = T.halves(cols, days, S);
   const hijri = S.hijri && !!C.hijri(days[0].date), span = cols.length + 1 + (hijri && !phone ? 1 : 0);
   const cell = (t, c, half) => {
     const v = C.columnTime(t, c, S);
@@ -375,10 +383,21 @@ function buildTable(table, w, days, heads, t0) {
     const p = C.clockParts(v, S.place.tz, S.clock !== "24"), rule = C.fromRule(t, c);
     return p.time + (p.half && p.half !== half ? `<span class="half">${p.half}</span>` : "") + (rule ? '<span aria-hidden="true">*</span><span class="vh"> set by a rule</span>' : "");
   };
-  // on a phone each column is as wide as what's in it, and the room left over is shared out
-  const small = innerWidth < 360, size = small ? 11 : 12, type = small ? 13.5 : 14.5;
-  const lens = phone ? cols.map((c, i) => Math.max(...days.map((t) => measure(cell(t, c, h.main[i]).replace(/<span class="vh">.*?<\/span>/g, "").replace(/<[^>]*>/g, ""), type, true)), ...esc(c.label).split(/\s+/).map((x) => measure(x, size, true)))) : [];
-  const room = phone ? (($("days").clientWidth || innerWidth - 32) * 0.855 - lens.reduce((a, b) => a + b, 0)) / lens.length : 0;
+  const room = ($("days").clientWidth || innerWidth - 32) - (phone ? 0 : hijri ? 192 : 96);
+  const cellWidth = (t, c, i, size, squeeze) => {
+    const v = C.columnTime(t, c, S);
+    if (isNaN(v)) return 0;
+    const p = C.clockParts(v, S.place.tz, S.clock !== "24");
+    return figures(p.time, size, squeeze) + (p.half && p.half !== h.main[i] ? measure(p.half, size * 0.68, true) + size * 0.1 : 0) + (C.fromRule(t, c) ? measure("*", size, true) : 0);
+  };
+  const fit = (size, head, squeeze) => shareOut(cols.map((c, i) => ({
+    cell: Math.max(...days.map((t) => cellWidth(t, c, i, size, squeeze))),
+    head: Math.max(...T.typographic(c.label).split(/\s+/).map((x) => measure(x, head, true))),
+  })), phone ? room * 0.855 : room);
+  let widths = phone ? (innerWidth < 360 ? fit(12.5, 10.5, 0.045) : fit(14, 12, 0.03)) : fit(17, 15, 0);
+  const dense = widths.gap < (phone ? 3 : 9);
+  if (dense) widths = phone ? fit(12, 10.5, 0.045) : fit(15, 12, 0.02);
+  table.classList.toggle("dense", dense);
   let html = `<caption class="vh">Opening times</caption><thead><tr><th scope="col"><span class="vh">Date</span></th>${hijri && !phone ? '<th scope="col" class="hj"><span class="vh">Hijri date</span></th>' : ""}${cols.map((c, i) => `<th scope="col">${esc(c.label)}${!h.main[i] ? "" : h.show[i] ? `<small>${h.main[i]}</small>` : `<span class="vh"> ${h.main[i]}</span>`}</th>`).join("")}</tr></thead><tbody>`;
   let month = days[0].date.slice(0, 7), rules = false, dark = false, hm = 0, first = true;
   for (const t of days) {
@@ -396,10 +415,10 @@ function buildTable(table, w, days, heads, t0) {
     if (t.polar) { html += `<td class="words" colspan="${cols.length}">No sunrise or sunset</td></tr>`; continue; }
     html += cols.map((c, i) => `<td>${cell(t, c, h.main[i])}</td>`).join("") + "</tr>";
     if (cols.concat(second).some((c) => C.fromRule(t, c))) { rules = true; dark = dark || t.adjusted.dark; }
-    if (second.length) html += `<tr class="sub" data-row="${d}" aria-hidden="true"><td colspan="${span}">${second.map((c) => `${esc(c.label)} ${T.time(C.columnTime(t, c, S), S)}`).join(", ")}</td></tr>`;
+    if (second.length) html += `<tr class="sub" data-row="${d}" aria-hidden="true"><td colspan="${span}">${second.map((c) => `<span>${esc(c.label)} ${T.time(C.columnTime(t, c, S), S)}</span>`).join(", ")}</td></tr>`;
   }
   table.innerHTML = html + "</tbody>";
-  if (phone) $$("th", table).slice(1).forEach((th, i) => th.style.setProperty("width", `${Math.max(1, lens[i] + room)}px`));
+  $$("th:not(.hj)", table).slice(1).forEach((th, i) => th.style.setProperty("width", `${widths.list[i].toFixed(2)}px`));
   notes($("tableNotes"), [rules && ruleLine(dark), ...noteLines(w.notes, true)]);
 }
 
@@ -413,6 +432,8 @@ function toDay(d, { focus = false } = {}) {
   drawTimes(true);
   if (focus) { const tr = $("times").querySelector(`tr[data-date="${d}"]`); if (tr) { tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "nearest" }); } }
 }
+// Brings the day's heading, and so the light under it, into view.
+const toPanel = () => scrollTo({ top: Math.max(0, $$(".day")[0].getBoundingClientRect().top + scrollY - 8), behavior: calm.matches ? "auto" : "smooth" });
 function step(n) {
   const b = $(n < 0 ? "dPrev" : "dNext");
   if (b.disabled) return;
@@ -947,7 +968,7 @@ function wire() {
     if ((b = on("#nav a, .brand")) && b.hash === location.hash) { route(); scrollTo(0, 0); } // already here: back to the top
     if ((b = on("[data-locate]"))) return locate(b);
     if ((b = on("[data-setup]"))) return openSetup(b.dataset.setup, b.dataset.open, b.dataset.focus);
-    if ((b = on("[data-pick]"))) return pick(b.dataset.pick);
+    if ((b = on("[data-pick]"))) { pick(b.dataset.pick); if (e.detail && $("lit").getBoundingClientRect().top < 0) toPanel(); return; }
     if ((b = on("[data-by]"))) return nudge(b.closest("[data-step]").dataset.step, +b.dataset.by);
     if ((b = on("[data-range]"))) {
       const k = b.dataset.range;
@@ -966,7 +987,7 @@ function wire() {
       version++;
       return go("times", () => $("main").focus({ preventScroll: true }));
     }
-    if ((b = on("#times tr[data-date], #times tr[data-row]"))) { toDay(b.dataset.date || b.dataset.row); $$(".day")[0].scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" }); }
+    if ((b = on("#times tr[data-date], #times tr[data-row]"))) { toDay(b.dataset.date || b.dataset.row); toPanel(); }
   });
   $("btnReset").addEventListener("click", reset);
   $("toCoords").addEventListener("click", () => { ui.setupFirst = true; openSetup("place", "coordDisc", "lat"); });

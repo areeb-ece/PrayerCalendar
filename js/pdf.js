@@ -1,8 +1,10 @@
-/* The timetable as a PDF: a small PDF writer (no dependencies, no DOM, so the unit tests
-   run it in Node) and the page layout. Text is set in the PDF's built-in Helvetica, which
-   every reader has, so nothing is embedded; widths below are Helvetica's own metrics,
-   which right-aligned times and fitted columns need. Black on white, for printing. */
+/* The printed month: a small PDF writer (no dependencies, no DOM, so the unit tests run it
+   in Node), the page layout, and the same pages as SVG for the preview. Text is set in the
+   PDF's built-in Helvetica, which every reader has, so nothing is embedded; widths below are
+   Helvetica's own metrics, which right-aligned times and fitted columns need. Black and
+   grey on white, for printing. */
 import * as C from "./core.js";
+import * as T from "./words.js";
 
 // Helvetica and Helvetica-Bold advance widths (1/1000 em) for " " (32) to "~" (126).
 const W_REG = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
@@ -41,15 +43,26 @@ function pdfString(str) {
 }
 const n = (v) => (Math.round(v * 100) / 100).toString();
 
-// A page's drawing operations.
+// A page's drawing operations, kept as data: the PDF and the preview draw the same list.
+// y runs down from the top here; writePdf turns it over.
 class Page {
   constructor() { this.ops = []; }
-  text(x, y, str, size, { bold = false, grey = 0.12, align = "left" } = {}) {
-    if (align === "right") x -= textWidth(str, size, bold);
-    this.ops.push(`BT /${bold ? "F2" : "F1"} ${n(size)} Tf ${n(grey)} g ${n(x)} ${n(y)} Td ${pdfString(str)} Tj ET`);
-  }
-  line(x1, y1, x2, y2, width, grey) { this.ops.push(`${n(width)} w ${n(grey)} G ${n(x1)} ${n(y1)} m ${n(x2)} ${n(y2)} l S`); }
-  rect(x, y, w, h, grey) { this.ops.push(`${n(grey)} g ${n(x)} ${n(y)} ${n(w)} ${n(h)} re f`); }
+  text(x, y, str, size, { bold = false, grey = 0, align = "left" } = {}) { this.ops.push({ op: "text", x, y, str: String(str), size, bold, grey, align }); }
+  line(x1, y1, x2, y2, width, grey = 0, dash = 0) { this.ops.push({ op: "line", x1, y1, x2, y2, width, grey, dash }); }
+  rect(x, y, w, h, grey) { this.ops.push({ op: "rect", x, y, w, h, grey }); }
+}
+function pdfOp(o, H) {
+  if (o.op === "text") return `BT /${o.bold ? "F2" : "F1"} ${n(o.size)} Tf ${n(o.grey)} g ${n(o.align === "right" ? o.x - textWidth(o.str, o.size, o.bold) : o.x)} ${n(H - o.y)} Td ${pdfString(o.str)} Tj ET`;
+  if (o.op === "rect") return `${n(o.grey)} g ${n(o.x)} ${n(H - o.y - o.h)} ${n(o.w)} ${n(o.h)} re f`;
+  const line = `${n(o.width)} w ${n(o.grey)} G ${n(o.x1)} ${n(H - o.y1)} m ${n(o.x2)} ${n(H - o.y2)} l S`;
+  return o.dash ? `[${n(o.dash)}] 0 d ${line} [] 0 d` : line;
+}
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const ink = (grey) => { const h = Math.round(grey * 255).toString(16).padStart(2, "0"); return `#${h}${h}${h}`; };
+function svgOp(o) {
+  if (o.op === "text") return `<text x="${n(o.x)}" y="${n(o.y)}" font-size="${n(o.size)}"${o.bold ? ' font-weight="700"' : ""}${o.align === "right" ? ' text-anchor="end"' : ""} fill="${ink(o.grey)}">${esc(o.str)}</text>`;
+  if (o.op === "rect") return `<rect x="${n(o.x)}" y="${n(o.y)}" width="${n(o.w)}" height="${n(o.h)}" fill="${ink(o.grey)}"/>`;
+  return `<path d="M${n(o.x1)} ${n(o.y1)}L${n(o.x2)} ${n(o.y2)}" stroke="${ink(o.grey)}" stroke-width="${n(o.width)}"${o.dash ? ` stroke-dasharray="${n(o.dash)}"` : ""}/>`;
 }
 
 // Assembles pages into a PDF file (bytes).
@@ -62,7 +75,7 @@ export function writePdf(pages, { width, height, title = "" }) {
   const info = add(`<< /Title ${pdfString(title)} /Creator (Prayer Calendar) >>`);
   const kids = [];
   for (const p of pages) {
-    const stream = p.ops.join("\n");
+    const stream = p.ops.map((o) => pdfOp(o, height)).join("\n");
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
     kids.push(add(`<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${n(width)} ${n(height)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${content} 0 R >>`));
   }
@@ -82,131 +95,202 @@ export function writePdf(pages, { width, height, title = "" }) {
 
 export const PAPER = { letter: { label: "Letter", width: 612, height: 792 }, a4: { label: "A4", width: 595.28, height: 841.89 } };
 
-// The timetable for the settings' place and dates as a PDF.
+// The layout, in points.
+const M = 36; // the margins
+const TOP = 174; // the first row's top: the title, the band and the headings are above it
+const ROWS = 31; // every page has room for a full month, so pages match on a wall
+const BAND = 82, BAND_H = 20; // the band's top and height
+const NOTE = 8.5, NOTE_GAP = 11; // the lines at the foot
+
+// Text cut to fit, with an ellipsis, once it's as small as it may get.
+function fitted(str, room, size, min, bold) {
+  while (size > min && textWidth(str, size, bold) > room) size -= 0.25;
+  if (textWidth(str, size, bold) > room) { do str = str.slice(0, -1); while (str && textWidth(str + "…", size, bold) > room); str = str.trimEnd() + "…"; }
+  return { str, size };
+}
+// Words set in lines no wider than room. A word wider than that keeps a line to itself.
+function wrap(str, room, size, bold) {
+  const lines = [];
+  for (const word of str.split(/\s+/)) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && textWidth(`${last} ${word}`, size, bold) <= room) lines[lines.length - 1] += " " + word;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// An extra column that shows the same as the prayer beside it on every day is named in that
+// prayer's heading instead: "Dhuhr, zawal".
+function merged(cols, days, s) {
+  const same = (a, b) => days.every((t) => { const x = C.columnTime(t, a, s), y = C.columnTime(t, b, s); return t.polar || x === y; });
+  const out = cols.map((c) => ({ ...c })), gone = new Set();
+  for (const c of out) {
+    if (!c.extra) continue;
+    const near = out.find((m) => !m.extra && same(c, m));
+    if (!near) continue;
+    gone.add(c);
+    near.label += `, ${/^[A-Z][a-z]/.test(c.label) ? c.label[0].toLowerCase() + c.label.slice(1) : c.label}`;
+  }
+  return out.filter((c) => !gone.has(c));
+}
+
+// The pages for the settings' place and dates.
 // opts: { paper: "letter" | "a4", monthPages: start each month on a new page,
 //         extras: { [EXTRA_COLUMNS key]: true }, hijri: a Hijri date column }
-export function timetablePdf(s, w = C.windows(s), opts = {}) {
+function layout(s, w, opts) {
   const { width: PW, height: PH } = PAPER[opts.paper] || PAPER.letter;
-  const M = 40;
-  const tz = s.place.tz;
-  const h12 = s.clock !== "24";
-  const cols = C.tableColumns(s, opts.extras || {});
-  const days = w.days;
-  const showH = !!opts.hijri && !!C.hijri(s.range.start);
-  const months = new Set(days.map((d) => d.date.slice(0, 7)));
-  const fmt = (d, o) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...o }).format(C.parseDate(d));
-  const dateLabel = (d) => fmt(d, { weekday: "short", day: "numeric" });
-  const hijriLabel = (d) => { const h = C.hijri(d); return h ? `${h.day} ${C.HIJRI_SHORT[h.month - 1]}` : ""; };
-  const timeLabel = (t, c) => C.clock(C.columnTime(t, c, s), tz, h12);
+  const days = w.days, right = PW - M, avail = right - M;
+  const cols = merged(C.tableColumns(s, opts.extras || {}, days), days, s);
+  const nx = cols.filter((c) => c.extra).length, many = nx > 0;
+  const hijri = !!opts.hijri && days.length > 0 && !!C.hijri(days[0].date);
+  const parts = (v) => C.clockParts(v, s.place.tz, s.clock !== "24");
 
-  // Fit the columns: measure at 9 pt, shrink the type if they don't fit the page.
-  let fs = 9;
-  const measure = (size) => {
-    const date = Math.max(textWidth("Date", size * 0.9, true), ...days.map((d) => textWidth(dateLabel(d.date), size, true)));
-    const hij = showH ? Math.max(textWidth("Hijri", size * 0.9, true), ...days.map((d) => textWidth(hijriLabel(d.date), size))) : 0;
-    const times = cols.map((c) => Math.max(textWidth(c.label, size * 0.9, true), textWidth(h12 ? "12:59 PM" : "23:59", size)));
-    return { date, hij, times, total: date + hij + times.reduce((a, b) => a + b, 0) };
-  };
-  let m = measure(fs);
-  const avail = PW - 2 * M;
-  const minGap = 10 * (cols.length + (showH ? 1 : 0));
-  if (m.total + minGap > avail) { fs = Math.max(5.5, (fs * (avail - minGap)) / m.total); m = measure(fs); }
-  const gap = (avail - m.total) / (cols.length + (showH ? 1 : 0));
-  // right edges of the time columns, left edge of the Hijri column
-  const xHijri = M + m.date + gap;
-  let x = M + m.date + (showH ? gap + m.hij : 0);
-  const rights = m.times.map((tw) => (x += gap + tw));
-
-  const rowH = fs * 1.9, headFs = fs * 0.9;
-  const footY = M - 14;
-  const pages = [];
-  let page = null, y = 0, marked = false;
-  const summary = `${C.methodSummary(s)} · times in ${String(tz).replace(/_/g, " ")}`;
-  const changes = C.changesSummary(s);
-
-  const finish = () => {
-    if (!page) return;
-    if (marked) page.text(M, footY + 12, "* From a high-latitude rule: the sun doesn't reach the twilight angle that day, or not for long.", 7, { grey: 0.35 });
-    page.text(M, footY, "areeb-ece.github.io/PrayerCalendar", 7, { grey: 0.45 });
-    pages.push(page);
-    page = null;
-  };
-  const header = () => {
-    page.text(M, y - headFs, "Date", headFs, { bold: true, grey: 0.3 });
-    if (showH) page.text(xHijri, y - headFs, "Hijri", headFs, { bold: true, grey: 0.3 });
-    cols.forEach((c, i) => page.text(rights[i], y - headFs, c.label, headFs, { bold: true, grey: 0.3, align: "right" }));
-    y -= headFs + 5;
-    page.line(M, y, PW - M, y, 1.2, 0.12);
-  };
-  const newPage = () => {
-    finish();
-    page = new Page();
-    marked = false;
-    y = PH - M;
-    // the title block, on every page so each one stands alone, closed by a heavy rule
-    const title = s.place.name || "Prayer times";
-    let ts = 17;
-    while (ts > 10 && textWidth(title, ts, true) > avail) ts -= 0.5;
-    page.text(M, y - ts, title, ts, { bold: true });
-    y -= ts + 6;
-    let ss = 8.5;
-    while (ss > 6 && textWidth(summary, ss) > avail) ss -= 0.25;
-    page.text(M, y - ss, summary, ss, { grey: 0.35 });
-    y -= ss;
-    if (changes) {
-      let cs = ss;
-      while (cs > 6 && textWidth(changes, cs) > avail) cs -= 0.25;
-      page.text(M, y - 3 - cs, changes, cs, { grey: 0.35 });
-      y -= cs + 3;
-    }
-    y -= 8;
-    page.line(M, y, PW - M, y, 2.2, 0.12);
-    y -= 16;
-  };
-  const room = () => y - rowH > footY + 26;
-  const monthHead = (mo) => {
-    const label = fmt(mo + "-01", { month: "long", year: "numeric" });
-    page.text(M, y - 12, label, 12, { bold: true });
-    if (showH) {
-      // the Hijri months this month's days fall in, from its first and last day in the range
-      const inMonth = days.filter((d) => d.date.startsWith(mo));
-      const a = C.hijri(inMonth[0].date), b = C.hijri(inMonth[inMonth.length - 1].date);
-      const name = (h) => C.HIJRI_MONTHS[h.month - 1];
-      const hl = a.month === b.month ? `${name(a)} ${a.year}` : `${name(a)}${a.year !== b.year ? " " + a.year : ""} – ${name(b)} ${b.year}`;
-      page.text(M + textWidth(label, 12, true) + 10, y - 12, hl, 9, { grey: 0.4 });
-    }
-    y -= 12 + 8;
-    header();
-  };
-
+  // pages of 31 rows; a month that starts part way down takes a row for its name
+  const sheets = [];
   let month = "";
   for (const t of days) {
-    const mo = t.date.slice(0, 7);
-    const newMonth = mo !== month;
+    const mo = t.date.slice(0, 7), fresh = mo !== month;
+    let page = sheets[sheets.length - 1];
+    if (!page || (fresh && opts.monthPages) || page.rows + (fresh ? 2 : 1) > ROWS) sheets.push((page = { days: [], rows: 0, first: mo }));
+    else if (fresh) page.rows++;
+    page.days.push(t);
+    page.rows++;
     month = mo;
-    if (!page || (newMonth && opts.monthPages)) { newPage(); monthHead(mo); }
-    else if (newMonth) {
-      if (y - 40 - rowH < footY + 26) newPage(); else y -= 10;
-      monthHead(mo);
-    } else if (!room()) { newPage(); monthHead(mo); }
-
-    const fri = C.weekday(t.date) === 5;
-    const base = y - rowH;
-    if (fri) page.rect(M - 4, base, avail + 8, rowH, 0.93);
-    const ty = base + (rowH - fs) / 2 + fs * 0.22;
-    page.text(M, ty, dateLabel(t.date), fs, { bold: fri, grey: fri ? 0.08 : 0.2 });
-    if (showH) page.text(xHijri, ty, hijriLabel(t.date), fs, { grey: 0.4 });
-    if (t.polar) page.text(rights[0] - m.times[0], ty, "No sunrise or sunset", fs, { grey: 0.4 });
-    else cols.forEach((c, i) => {
-      page.text(rights[i], ty, timeLabel(t, c), fs, { grey: 0.12, align: "right" });
-      // the mark sits just past the column's edge, so the digits stay in line
-      if (C.fromRule(t, c)) { marked = true; page.text(rights[i] + 1, ty, "*", fs, { grey: 0.12 }); }
-    });
-    page.line(M, base, PW - M, base, 0.4, 0.82);
-    y = base;
   }
-  if (!page) { newPage(); page.text(M, y - 12, "No days in this range.", 10); }
-  finish();
-  return writePdf(pages, { width: PW, height: PH, title: `Prayer times · ${s.place.name || ""}`.replace(/ · $/, "") });
+
+  // the foot: what's the same on every page, then what only some pages need
+  const ends = cols.some((c) => c.ends);
+  const how = `Each prayer stays open until the next time ${many ? "under a bold heading" : "in its row"}${ends ? ", or until the time in its \u201cends\u201d column" : ""}.` +
+    (s.asr === "both" && !s.asrSplit ? ` Asr from either time stays open until ${cols.some((c) => c.key === "asr2End") ? "Asr ends" : C.eventTitle(s, "maghrib")}.` : "");
+  const lines = (str) => wrap(str, avail, NOTE, false);
+  const fixed = [how, T.typographic(C.source(s)), C.changesSummary(s)].filter(Boolean).flatMap(lines);
+  for (const p of sheets) {
+    const ruled = p.days.filter((t) => !t.polar && cols.some((c) => C.fromRule(t, c)));
+    p.notes = [...fixed, ...(ruled.length ? lines("* " + T.ruleNote(s, ruled.some((t) => t.adjusted.dark))) : [])];
+    p.days.forEach((t, i) => {
+      const shift = i ? C.clockShift(t.date, s) : 0;
+      if (shift) p.notes.push(...lines(`The dashed line is where clocks go ${shift > 0 ? "forward" : "back"} ${Math.abs(shift) === 60 ? "1 hour" : Math.abs(shift) + " minutes"}, on ${T.monthDay(t.date, t.date)}.`));
+    });
+    p.notes.push("areeb-ece.github.io/PrayerCalendar");
+  }
+  const foot = Math.max(3, ...sheets.map((p) => p.notes.length));
+  const rowH = (PH - M - 7 - (foot - 1) * NOTE_GAP - 7 - TOP) / ROWS;
+
+  // the columns: as wide as their times and headings, with the room left over shared out
+  const headText = (c, size, room) => wrap(c.label, room, size, !c.extra);
+  const sizes = (fs) => {
+    const main = Math.min(fs, rowH - 1.5), x = Math.min(main - 1.5, 10.5), head = Math.min(many ? 8.3 : 11, main * 0.72 + 0.1);
+    const date = main - 0.5, hij = Math.min(many ? 9 : 10.5, date - 1.5), dateW = Math.max(0, ...days.map((t) => textWidth(dateLabel(t.date), date, true)));
+    const full = (d) => { const h = C.hijri(d); return `${h.day} ${C.HIJRI_MONTHS[h.month - 1]}`; };
+    const starts = hijri ? sheets.flatMap((p) => [p.days[0], ...p.days.filter((t) => C.hijri(t.date).day === 1)]) : [];
+    const long = !many && Math.max(0, ...starts.map((t) => textWidth(full(t.date), hij))) < 62;
+    const hijText = (d, named) => { const h = C.hijri(d); return named ? `${h.day} ${(long ? C.HIJRI_MONTHS : C.HIJRI_SHORT)[h.month - 1]}` : String(h.day); };
+    const hijW = hijri ? Math.max(textWidth("30", hij), ...starts.map((t) => textWidth(hijText(t.date, true), hij))) + 6 : 0;
+    const each = cols.map((c) => {
+      const size = c.extra ? x : main, hs = c.extra ? head - 0.9 : head;
+      let time = 0, tail = 0;
+      for (const p of sheets) {
+        const h = p.halves.main[cols.indexOf(c)];
+        for (const t of p.days) {
+          const v = t.polar ? NaN : C.columnTime(t, c, s);
+          if (isNaN(v)) continue;
+          const q = parts(v);
+          time = Math.max(time, textWidth(q.time, size, true));
+          tail = Math.max(tail, (q.half && q.half !== h ? textWidth(q.half, size * 0.5) + 1.5 : 0) + (C.fromRule(t, c) ? textWidth("*", size) + 0.5 : 0));
+        }
+      }
+      return { c, size, hs, time, tail, w: Math.max(time + tail, ...c.label.split(/\s+/).map((l) => Math.min(66, textWidth(l, hs, !c.extra)) + tail)) };
+    });
+    return { main, date, hij, dateW, hijText, hijW, each, left: dateW + 12 + hijW, total: each.reduce((a, e) => a + e.w, 0) };
+  };
+  for (const p of sheets) p.halves = T.halves(cols, p.days, s);
+  let fs = many ? Math.max(11.5, 15 - 0.9 * nx) : 15.5, z = sizes(fs);
+  while (fs > 5 && z.left + z.total + 8 * cols.length > avail) z = sizes((fs -= 0.25));
+  const gap = (avail - z.left - z.total) / cols.length;
+  let at = M + z.left;
+  for (const e of z.each) { at += gap + e.w; e.x = at - e.tail; e.room = e.w - e.tail + gap - 4; }
+
+  const pages = sheets.map((p) => {
+    const page = new Page(), name = T.monthName(p.first + "-01");
+    page.text(M, M + 26, name, 34, { bold: true });
+    const place = fitted(s.place.name || "Prayer times", avail - textWidth(name, 34, true) - 20, 15, 9, true);
+    page.text(right, M + 26, place.str, place.size, { bold: true, align: "right" });
+    if (hijri) {
+      // the Hijri months the page falls in; the year isn't anywhere else
+      const a = C.hijri(p.days[0].date), b = C.hijri(p.days[p.days.length - 1].date), m = (h) => C.HIJRI_MONTHS[h.month - 1];
+      page.text(right, M + 39, a.month === b.month && a.year === b.year ? `${m(a)} ${a.year}` : `${m(a)}${a.year !== b.year ? " " + a.year : ""} \u2013 ${m(b)} ${b.year}`, 10.5, { align: "right", grey: 0.2 });
+    }
+
+    // the first day's band, with each opening led down to its column
+    const d = p.days.find((t) => !t.polar), v = d && C.dayView(d.date, s);
+    const base = BAND + BAND_H;
+    if (v) {
+      const bx = (t) => M + ((Math.min(Math.max(t, v.from), v.to) - v.from) / (v.to - v.from)) * avail;
+      page.line(M, base, right, base, 2.5);
+      for (const q of v.windows.filter((x) => x.kind === "prayer")) {
+        const a = bx(q.start), b = bx(q.end);
+        for (const [x1, y1, x2, y2] of [[a, BAND, b, BAND], [a, BAND, a, base], [b, BAND, b, base]]) page.line(x1, y1, x2, y2, 1.2);
+      }
+      for (const e of z.each) { const t = d[e.c.key]; if (!isNaN(t)) page.line(bx(t), base + 1, e.x - e.time / 2, TOP - 40, e.c.extra ? 0.45 : 0.8); }
+    }
+    z.each.forEach((e, i) => {
+      let size = e.hs, ls = headText(e.c, size, e.room);
+      while (size > 5.5 && (ls.length > 2 || ls.some((l) => textWidth(l, size, !e.c.extra) > e.room))) ls = headText(e.c, (size -= 0.25), e.room);
+      ls.slice(0, 2).forEach((l, k, a) => {
+        const f = fitted(k === 1 && ls.length > 2 ? ls.slice(1).join(" ") : l, Math.max(e.room, 12), size, 5.5, !e.c.extra);
+        page.text(e.x, TOP - 15 - (a.length - 1 - k) * (size + 0.8), f.str, f.size, { bold: !e.c.extra, align: "right" });
+      });
+      if (p.halves.main[i] && p.halves.show[i]) page.text(e.x, TOP - 5.5, p.halves.main[i], 8, { bold: true, align: "right" });
+    });
+    page.line(M, TOP, right, TOP, 1.6);
+
+    let y = TOP, mo = p.first, top = true;
+    p.days.forEach((t, k) => {
+      const now = t.date.slice(0, 7);
+      if (now !== mo) {
+        page.line(M, y, right, y, 1.3);
+        page.text(M, y + rowH * 0.8, T.monthName(t.date), Math.min(15, z.date + 1), { bold: true });
+        y += rowH;
+        page.line(M, y, right, y, 1.3);
+        mo = now;
+        top = true;
+      }
+      if (k && C.clockShift(t.date, s)) page.line(M, y, right, y, 1.4, 0, 4);
+      else if (!top) page.line(M, y, right, y, 0.4, 0.6);
+      const ty = y + rowH * 0.81, fri = C.weekday(t.date) === 5;
+      if (fri) page.rect(M - 4, y + 1.6, z.dateW + 8, rowH - 3, 0);
+      page.text(M, ty, dateLabel(t.date), z.date, { bold: fri, grey: fri ? 1 : 0 });
+      if (hijri) page.text(M + z.dateW + 12, ty, z.hijText(t.date, k === 0 || C.hijri(t.date).day === 1), z.hij, { grey: 0.2 });
+      if (t.polar) page.text(z.each[0].x - z.each[0].time, ty, "No sunrise or sunset", Math.min(z.main, 12));
+      else z.each.forEach((e, i) => {
+        const at = C.columnTime(t, e.c, s);
+        if (isNaN(at)) return page.text(e.x, ty, "\u2013", e.size, { align: "right" });
+        const q = parts(at);
+        page.text(e.x, ty, q.time, e.size, { bold: fri && !e.c.extra && e.c.key !== "sunrise", align: "right", grey: e.c.extra ? 0.13 : 0 });
+        // what follows a time sits past the column's edge, so the digits stay in line
+        let x = e.x;
+        if (q.half && q.half !== p.halves.main[i]) { page.text(x + 1.5, ty, q.half, e.size * 0.5); x += 1.5 + textWidth(q.half, e.size * 0.5); }
+        if (C.fromRule(t, e.c)) page.text(x + 0.5, ty, "*", e.size);
+      });
+      y += rowH;
+      top = false;
+    });
+    page.line(M, y, right, y, 1.3);
+    p.notes.forEach((l, i) => page.text(M, PH - M - 7 - (foot - 1 - i) * NOTE_GAP + 7, l, NOTE));
+    return Object.assign(page, { name });
+  });
+  if (!pages.length) { const page = new Page(); page.text(M, M + 26, "No days in this range.", 15); pages.push(Object.assign(page, { name: "" })); }
+  return { pages, width: PW, height: PH };
 }
-export function timetableSheets() { return []; }
+const dateLabel = (d) => `${T.weekdayShort(d)} ${T.dayNumber(d)}`;
+
+// The timetable as a PDF (bytes).
+export function timetablePdf(s, w = C.windows(s), opts = {}) {
+  const { pages, width, height } = layout(s, w, opts);
+  return writePdf(pages, { width, height, title: ["Prayer times", s.place.name].filter(Boolean).join(", ") });
+}
+// The same pages as SVG, one string each, for the preview.
+export function timetableSheets(s, w = C.windows(s), opts = {}) {
+  const { pages, width, height } = layout(s, w, opts);
+  return pages.map((p) => `<svg viewBox="0 0 ${n(width)} ${n(height)}" role="img" aria-label="The printed page${p.name ? ` for ${p.name}` : ""}" font-family="Helvetica, Arial, 'Liberation Sans', 'Nimbus Sans', sans-serif">${p.ops.map(svgOp).join("")}</svg>`);
+}
