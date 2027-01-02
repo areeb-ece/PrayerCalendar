@@ -4,17 +4,47 @@ Prayer Calendar, a static page served at https://areeb-ece.github.io/PrayerCalen
 GitHub Pages (deploy from `main`, root). No build step, no dependencies: ES modules in
 `js/`, tested with `node --test` and a Playwright check (see README.md).
 
-- `js/core.js` holds everything that isn't the DOM (astronomy, windows, timetable
-  columns, .ics) and `js/pdf.js` the PDF, so the unit tests run them in Node. Keep it that
-  way. The on-screen timetable and the PDF share `tableColumns`/`columnTime`.
-- The shared design (themes, `sd-` components, settings panel, night sky) comes from
-  `/design/` on the portfolio (areeb-ece/areeb-ece.github.io, `public/design/`).
-  `assets/design/` is a copy for offline use; refresh it when the master changes. Colours,
-  sizes and durations in `css/style.css` come from the master tokens only.
+- `js/core.js` holds everything that isn't the DOM (astronomy, windows, the day's view,
+  timetable columns, .ics), `js/words.js` the dates and sentences, `js/band.js` the drawing
+  of the day as SVG text and `js/pdf.js` the printed month, so the unit tests run them in
+  Node. Keep it that way. The on-screen timetable and the PDF share
+  `tableColumns`/`columnTime`, and the preview on Print is the PDF's own drawing.
+- Don't change how times are worked out, the `.ics` format, file names, event IDs or the
+  setting names in `prayercalendar.settings` without being asked.
 - CSP has no `style-src-attr`: never write `style="…"` in markup; use classes, or
   `el.style.setProperty` from script.
 - Don't add city coordinates you can't verify; the list is a convenience, coordinates and
   "Use my location" cover everywhere else.
+- Nothing may leave the tab: no analytics, no fonts or scripts from elsewhere, and
+  `connect-src 'none'` stays.
+- Light and dark is the `theme` field of `design.settings`, the localStorage entry every
+  site on areeb-ece.github.io shares. Write only `"light"` or `"dark"` to that field and
+  leave the rest of the entry alone: other sites still read it. This site loads nothing
+  from `/design/`.
+
+## Design rules: cast light
+
+The day is one band of sky from Fajr to the next Fajr. Windows stand up from it, and the one
+that's open throws its light down the page with its closing time in it. The approved spec is
+`design-briefs/proposals/prayer-calendar/` in `areeb-ece/design-overhaul`.
+
+- Every colour, size, space and duration in `css/style.css` comes from the tokens at its top.
+- **Colour is information.** The sky colours show the sun's height and nothing else on the
+  page is coloured. Neighbouring stripes are never the only way to tell two things apart.
+- Sky, band and rows are square. Only fields, buttons and the focus ring have `--r` corners.
+- Filled light is open now. Dashed lines on plain ground are still to come.
+- Near closing, only the time left grows. No red, no blinking, no sound.
+- Widths on the band are to scale. A makrooh block is never under 3 px, and grows to the
+  left so its end stays true.
+- Nothing loops and nothing moves on load. With reduced motion, changes are instant.
+- Separate with space first, then tint. A rule means something: the one in the table marks a
+  Friday.
+- Commissioner is the only typeface. Tabular figures in tables only. A no-break space joins a
+  time to its AM or PM.
+- Main touch targets are at least 44 px high. Nothing scrolls sideways at 320 px.
+- Say a fact once per screen. A heading cut from view stays as visually hidden text.
+- Fix the control rather than explain it, and show things when they're needed.
+- The printed month is black and grey Helvetica, one row height for every month.
 
 ## Display rules
 
