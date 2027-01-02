@@ -28,7 +28,9 @@ The day is one band of sky from Fajr to the next Fajr. Windows stand up from it,
 that's open throws its light down the page with its closing time in it. The approved spec is
 `design-briefs/proposals/prayer-calendar/` in `areeb-ece/design-overhaul`.
 
-- Every colour, size, space and duration in `css/style.css` comes from the tokens at its top.
+- Colours, type, main spaces and durations in `css/style.css` come from the tokens at its top.
+  Add a colour there or not at all. `js/app.js` picks the list of days' type from `SIZES`, the
+  largest that keeps its times apart.
 - **Colour is information.** The sky colours show the sun's height and nothing else on the
   page is coloured. Neighbouring stripes are never the only way to tell two things apart.
 - Sky, band and rows are square. Only fields, buttons and the focus ring have `--r` corners.

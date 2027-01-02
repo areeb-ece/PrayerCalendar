@@ -178,3 +178,13 @@ test("no sunrise or sunset: no windows, and nothing thrown", () => {
   assert.deepEqual(v.windows, []);
   assert.equal(C.prayerDay(s, at("2027-06-15T12:00:00+02:00")), "2027-06-15");
 });
+
+test("with cautious rounding the makrooh end of Asr is still hatched and named", () => {
+  const s = settings("toronto", { rounding: "safe" }), v = C.dayView("2027-01-01", s), w = v.windows.find((x) => x.key === "asr");
+  assert.ok(v.windows.find((x) => x.key === "sunset").end > w.end, "it ends a minute after Asr");
+  const r = ruler(w, v, { W: 390, now: at("2027-01-01T15:00:00-05:00"), s });
+  assert.match(plain(r.svg), /Makrooh from 4:36 PM/);
+  assert.match(r.svg, /class="left-mk"/);
+  assert.equal(C.makroohIn(v, w).end, w.end);
+  assert.equal(C.makroohIn(v, v.windows.find((x) => x.key === "fajr")), null);
+});

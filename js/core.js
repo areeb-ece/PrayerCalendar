@@ -551,6 +551,13 @@ export function moment(v, now) {
   return { prayer, also: prayers.find((x) => x !== prayer && x.end !== prayer.end) || null, makrooh, next, current: prayer || makrooh };
 }
 
+// The makrooh time inside a window that hasn't ended by then, cut to fit it: cautious rounding
+// ends one a minute after the prayer it closes.
+export function makroohIn(v, w, then = w.start) {
+  const m = v.windows.find((x) => x.kind === "makrooh" && x.start >= w.start && x.start < w.end && x.end > then);
+  return m ? { ...m, end: Math.min(m.end, w.end) } : null;
+}
+
 // The time left at which a window is close to closing: 20 minutes, or the last quarter of
 // a shorter window.
 export const CLOSING = 20 * MIN;
@@ -665,11 +672,11 @@ export function problems(s) {
   if (lat === null || lon === null || !isFinite(lat) || !isFinite(lon)) p.place = "Choose a city, use your location, or enter coordinates.";
   else if (Math.abs(lat) > 90 || Math.abs(lon) > 180) p.place = "Latitude runs from −90 to 90 and longitude from −180 to 180.";
   if (!tz) { if (!p.place) p.tz = "Choose the time zone for these coordinates."; }
-  else if (!validZone(tz)) p.tz = `"${tz}" isn't a time zone this browser knows.`;
+  else if (!validZone(tz)) p.tz = `\u201c${tz}\u201d isn\u2019t a time zone this browser knows.`;
   const a = parseDate(s.range.start), b = parseDate(s.range.end);
   if (!a || !b) p.range = "Pick a first and last day.";
   else if (b < a) p.range = "The last day is before the first.";
-  else if (s.range.end >= addYears(s.range.start, 1)) p.range = `A file can cover up to a year: the last day can be ${addDays(addYears(s.range.start, 1), -1)} at the latest.`;
+  else if (s.range.end >= addYears(s.range.start, 1)) p.range = `A file can cover up to a year: the last day can be ${plainDate(addDays(addYears(s.range.start, 1), -1))} at the latest.`;
   for (const [k, lo, hi] of [["fajrAngle", 1, 30], ["ishaAngle", 1, 30], ["maghribAngle", 0, 20]]) {
     if (!(s[k] >= lo && s[k] <= hi)) p[k] = `Use an angle from ${lo}° to ${hi}°.`;
   }
@@ -682,6 +689,7 @@ export function problems(s) {
   if (far.length) p.adjust = `Adjust ${far.map(([, l]) => l).join(", ")} by up to 60 minutes either way.`;
   return p;
 }
+const plainDate = (d) => new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(parseDate(d));
 function validZone(tz) {
   try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch (e) { return false; }
 }

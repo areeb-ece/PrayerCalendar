@@ -1,6 +1,6 @@
 /* Prayer Calendar: cast light. The day is a band of sky, and the window that's open throws
-   its light down the page. Every colour, size, space and duration below comes from the
-   tokens here; CLAUDE.md has the rules. Type: Commissioner (assets/fonts/), SIL OFL 1.1. */
+   its light down the page. Colours, type, main spaces and durations come from the tokens
+   here; CLAUDE.md has the rules. Type: Commissioner (assets/fonts/), SIL OFL 1.1. */
 @font-face { font-family: Commissioner; src: url("../assets/fonts/commissioner-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 
 :root {
@@ -26,21 +26,21 @@
   --font: Commissioner, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, Menlo, Consolas, monospace;
   --t-note: 13px; --t-small: 15px; --t-body: 17px; --t-lead: 20px; --t-say: 20px;
-  --t-h2: 26px; --t-h1: 34px; --t-ask: 34px;
+  --t-h2: 26px; --t-ask: 34px;
   --t-time: min(23vw, 188px);     /* the closing time */
   --t-range: min(14.2vw, 148px);  /* opens to closes */
   --t-name: 13px;                 /* names over the band */
-  --t-cell: 14px; --t-head: 12px; /* the list of days */
+  --cell: 14px; --head: 12px; --squeeze: -.03em; /* the list of days; script sets what fits */
 
   /* space, radius, widths */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 72px;
   --r: 6px;
   --gut: 16px; --nav-h: 56px;
-  --page: 1200px; --side: 400px;
+  --page: 1200px; --side: 400px; --between: 80px;
 
   /* motion */
   --quick: 120ms; --turn: 160ms; --switch: 240ms; --cast: 420ms;
-  --ease: cubic-bezier(.3, 0, .2, 1); --ease-out: cubic-bezier(.2, .7, .3, 1);
+  --ease: cubic-bezier(.3, 0, .2, 1);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -53,9 +53,9 @@
 }
 @media (min-width: 600px) { :root { --t-range: min(13vw, 148px); } }
 @media (min-width: 960px) {
-  :root { --t-say: 28px; --t-ask: 64px; --t-name: 17px; --t-cell: 17px; --t-head: 15px; --gut: max(40px, calc((100% - var(--page)) / 2)); }
+  :root { --t-say: 28px; --t-ask: 64px; --t-name: 17px; --gut: max(40px, calc((100% - var(--page)) / 2)); }
 }
-@media (max-width: 359px) { :root { --gut: 12px; --t-name: 11.5px; --t-cell: 12.5px; --t-head: 10.5px; } }
+@media (max-width: 359px) { :root { --gut: 12px; --t-name: 11.5px; } }
 
 /* ── base ─────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
@@ -135,7 +135,7 @@ select.in option { background: var(--bg); color: var(--ink); }
 /* ── header, navigation, the switch ───────────────────── */
 .top { display: flex; align-items: center; gap: var(--s4); min-height: 56px; padding-inline: var(--gut); }
 .brand { font-weight: 600; text-decoration: none; min-height: 44px; display: flex; align-items: center; }
-.sw { margin-inline-start: auto; display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 44px; justify-content: flex-end; background: none; border: 0; cursor: pointer; padding: 0; font-size: var(--t-small); }
+.sw { margin-inline-start: auto; display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 44px; justify-content: flex-end; background: none; border: 0; cursor: pointer; padding: 0; }
 .sw svg { width: 34px; height: 34px; overflow: visible; }
 .sw line { stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .sw circle { stroke: currentColor; stroke-width: 2; fill: var(--sky-low); transition: transform var(--switch) var(--ease); }
@@ -215,30 +215,28 @@ body.has-nav { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
 .months label { flex: 1; } .months .in { min-height: 44px; padding-block: 6px; }
 #days > .look { margin-bottom: var(--s5); }
 .tt { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
-.tt th { font-weight: 600; font-size: var(--t-head); letter-spacing: -.015em; line-height: 1.2; text-align: end; padding: var(--s2) 0; vertical-align: bottom; background: var(--bg); position: sticky; top: 0; z-index: 3; box-shadow: inset 0 -1.5px var(--ink); overflow-wrap: anywhere; }
+.tt th { font-weight: 600; font-size: var(--head); letter-spacing: -.015em; line-height: 1.2; text-align: end; padding: var(--s2) 0; vertical-align: bottom; background: var(--bg); position: sticky; top: 0; z-index: 3; box-shadow: inset 0 -1.5px var(--ink); overflow-wrap: anywhere; hyphens: auto; }
 .tt th small { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
 .tt th:first-child { text-align: start; width: 14.5%; }
-.tt td { text-align: end; padding: 0; height: 42px; font-size: var(--t-cell); letter-spacing: -.03em; white-space: nowrap; }
-.tt td:first-child { text-align: start; font-variant-numeric: normal; line-height: 1.15; letter-spacing: 0; }
+.tt td { text-align: end; padding: 0; height: 42px; font-size: var(--cell); letter-spacing: var(--squeeze); white-space: nowrap; }
+.tt td:first-child { text-align: start; font-size: max(13px, var(--cell)); font-variant-numeric: normal; line-height: 1.15; letter-spacing: 0; }
 .tt td small { font-size: 12px; font-weight: 400; color: var(--ink-2); }
 .tt td:first-child small { display: block; }
+.tt tr.turn td { vertical-align: baseline; padding-block: var(--s2) 6px; }  /* the Hijri month runs on under the times */
 .tt td .half { font-size: .68em; letter-spacing: 0; margin-inline-start: .15em; color: inherit; }
-.tt tbody tr[data-date] { cursor: pointer; }
+.tt tbody tr[data-date] { cursor: pointer; scroll-margin-top: var(--thead); scroll-margin-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
 .tt tr.fri td { border-top: 1px solid var(--ink); }
 .tt tr.first td { border-top: 0; }
 .tt tr.fri td:first-child, .tt tr[aria-selected="true"] td { font-weight: 700; }
 .tt tr[data-date]:hover td, .tt tr[aria-selected="true"] td, .tt tr[aria-selected="true"] + tr.sub td { background: var(--tint); }
-.tt tr[aria-selected="true"] td:first-child, .tt tr[aria-selected="true"] + tr.sub td { box-shadow: -8px 0 var(--tint); }
+.tt tr[aria-selected="true"] td:first-child { box-shadow: -8px 0 var(--tint); }
+.tt tr[aria-selected="true"] + tr.sub td { box-shadow: -8px 0 var(--tint), 8px 0 var(--tint); }
 .tt tr[aria-selected="true"] td:last-child { box-shadow: 8px 0 var(--tint); }
 .tt tr:focus-visible { outline-offset: -1px; }
 .tt .tod { display: inline-block; border: 1.5px solid var(--ink); border-radius: 4px; padding: 1px 5px; margin-inline-start: -6px; }
-.tt td:first-child small.hj1 { display: block; }
 .tt tr.sub td, .tt tr.sub td:first-child { height: 22px; text-align: end; font-size: var(--t-note); font-weight: 400; vertical-align: top; letter-spacing: 0; color: var(--ink-2); white-space: normal; padding-bottom: 4px; }
 .tt tr.sub span { white-space: nowrap; }
-.tt.dense tr[data-date] td { font-size: 12px; letter-spacing: -.045em; }
-.tt.dense tr[data-date] td:first-child { font-size: 13px; }
 .tt th:not(:first-child) { padding-inline-start: 4px; }
-.tt.dense th { font-size: 10.5px; letter-spacing: -.03em; }
 .tt tr.brk td { height: auto; padding: 10px 0; text-align: start; font-size: var(--t-small); white-space: normal; border-top: 2px dashed var(--edge); cursor: default; letter-spacing: 0; }
 .tt tr.month td { height: auto; padding: var(--s6) 0 var(--s2); text-align: start; font-size: var(--t-h2); font-weight: 600; letter-spacing: -.005em; line-height: 1.2; cursor: default; }
 .tt td.words { text-align: start; letter-spacing: 0; white-space: normal; }
@@ -292,11 +290,12 @@ body.has-nav { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
 .pg > * { min-width: 0; }
 .colm { display: grid; gap: var(--s6); align-content: start; }
 .act { gap: var(--s4); }
+.act .btn { width: 100%; }
 .ev { display: grid; margin-top: var(--s2); }
 .ev .e { display: grid; grid-template-columns: 24px minmax(0, 1fr) 132px; gap: 6px; align-items: center; padding: 3px 0; }
 .ev .sub { padding-inline-start: 34px; }
 .ev .in { min-height: 44px; padding: 10px 4px; font-size: 16px; line-height: 1.35; border-width: 0 0 1.5px; border-radius: 0; letter-spacing: -.01em; }
-.ev textarea.in { display: block; resize: none; overflow: hidden; font-family: inherit; }
+.ev textarea.in { display: block; padding-block: 11px 9px; resize: none; overflow: hidden; font-family: inherit; }
 .ev select.in { padding-inline-end: 22px; background-position: right 14px center, right 7px center; }
 .ev .off .in { color: var(--ink-2); }
 .how { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s4); }
@@ -327,7 +326,6 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
 /* ── wide ─────────────────────────────────────────────── */
 @media (min-width: 960px) {
   .top { min-height: 72px; }
-  .sw { font-size: var(--t-body); }
   .nav { position: static; border: 0; padding: 0; gap: var(--s2); margin-inline-start: var(--s6); }
   .nav a { flex: none; padding: 8px 14px; min-height: 44px; font-size: var(--t-body); }
   .nav [aria-current]::before { top: auto; bottom: 2px; left: 14px; right: 14px; height: 3px; }
@@ -342,19 +340,19 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   .ruler { height: 108px; }
   .ruler text { font-size: var(--t-body); }
   .lit.tight .ruler { bottom: -30px; }
-  .two, .pg { grid-template-columns: var(--side) minmax(0, 1fr); gap: 80px; }
-  .two { padding-block: var(--s7) var(--s8); }
+  .two, .pg { grid-template-columns: var(--side) minmax(0, 1fr); gap: var(--between); }
+  /* the list of days needs the room more than the windows do, until there's enough for both */
+  .two { --side: clamp(320px, 25vw + 80px, 400px); --between: clamp(40px, 12.5vw - 80px, 80px); padding-block: var(--s7) var(--s8); }
   .months { max-width: 320px; }
-  .tt td { letter-spacing: 0; height: 38px; }
+  .tt td { height: 38px; }
+  .tt tbody tr[data-date] { scroll-margin-bottom: 0; }
   .tt th { letter-spacing: 0; padding-block: 10px; }
   .tt th small { font-size: var(--t-note); }
-  .tt.dense tr[data-date] td, .tt.dense tr[data-date] td:first-child { font-size: 15px; letter-spacing: -.02em; }
-  .tt.dense th { font-size: 12px; letter-spacing: 0; }
   .tt th:first-child { width: 96px; }
   .tt .hj { text-align: start; color: var(--ink-2); font-size: var(--t-small); width: 96px; }
   .tt tr[aria-selected="true"] td.hj { font-weight: 400; }
   .today, .act { position: sticky; top: var(--s5); align-self: start; }
-  .su { padding-block: var(--s6) var(--s8); display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: 80px; align-content: start; grid-template-rows: repeat(8, min-content) 1fr; }
+  .su { padding-block: var(--s6) var(--s8); display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: var(--between); align-content: start; grid-template-rows: repeat(8, min-content) 1fr; }
   .su .q { display: contents; }
   .su .q > h2, .su .q > button { grid-column: 1; }
   .q h2 > button, #btnReset { padding-inline: var(--s3); margin-inline-start: -12px; width: calc(100% + 24px); }
@@ -365,7 +363,7 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   .pane { grid-column: 2; grid-row: 1 / span 9; padding: var(--s2) 0 0; }
   .go { position: static; padding: 0; }
   .go .btn { width: auto; }
-  .ml .r { grid-template-columns: 24px minmax(0, 1fr) 80px 80px; min-height: 42px; padding: 3px 0; }
+  .ml .r { grid-template-columns: 24px minmax(0, 1fr) 80px 80px; min-height: 44px; padding: 3px 0; }
   .mine { grid-template-columns: 170px 170px 1fr; gap: var(--s4); }
   .mine p { grid-column: auto; padding-bottom: var(--s3); }
   .gr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -373,6 +371,7 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   .pg { padding-block: var(--s6) var(--s8); }
   .pg .colm { gap: var(--s7); }
   .pg .act { gap: var(--s5); }
+  .act .btn { width: auto; }
   .xc > div { grid-template-columns: 1fr; }
   .ev .e { grid-template-columns: 24px minmax(0, 1fr) 190px; gap: var(--s3); }
   #egLit { padding-block: 10px 56px; }
@@ -386,8 +385,7 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   body.has-nav { padding-bottom: 0; }
 }
 @media (max-width: 359px) {
-  .tt td { letter-spacing: -.045em; }
-  .tt td:first-child { letter-spacing: -.02em; }
+  .tt td:first-child { font-size: 12.5px; letter-spacing: -.02em; }
   .tt th { letter-spacing: -.03em; }
   .tt td:first-child small { font-size: 11px; }
   .ev .e { grid-template-columns: 24px minmax(0, 1fr); }

@@ -149,7 +149,7 @@ export function stripes(w, place) {
 export function ruler(w, v, { W, now, s, id = "ruler-hatch" }) {
   const m = measures(W), y = m.wide ? 56 : 42, th = m.wide ? 20 : 16, H = m.wide ? 108 : 80;
   const X = (t) => ((t - w.start) / (w.end - w.start)) * W;
-  const mk = w.kind === "makrooh" ? w : v.windows.find((q) => q.kind === "makrooh" && q.start >= w.start && q.end <= w.end && q.end > (now ?? w.start));
+  const mk = w.kind === "makrooh" ? w : C.makroohIn(v, w, now ?? w.start);
   const from = now ?? w.start, hatchAt = mk ? Math.max(mk.start, from) : w.end;
   let g = `<defs>${hatch(id, 9, 4, false)}</defs>`;
   if (now != null) g += `<path class="gone" d="M0 ${y - 2}H${r1(X(now))}"/>`;

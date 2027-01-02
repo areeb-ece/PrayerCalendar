@@ -192,7 +192,7 @@ const checks = {
     await question("dates");
     await page.fill("#dEnd", "2099-01-01");
     await settle();
-    assert.match(await text("#rangeErr"), /up to a year/);
+    assert.match(await text("#rangeErr"), /up to a year: the last day can be [A-Z][a-z]+ \d+, \d{4} at the latest/);
     await view("file");
     assert.ok(await page.isDisabled("#btnDownload"));
     assert.match(await text("#fileWhy"), /up to a year/);
@@ -279,8 +279,13 @@ const checks = {
     await page.fill("#elev", "1600");
     await settle();
     assert.equal((await stored()).place.elevation, 1600);
+    await page.fill("#elev", "99999");
+    await page.press("#elev", "Tab");
+    await settle();
+    assert.equal(await text("#elevErr"), "Use 0 to 9000 metres. It\u2019s still 1600.");
     await pick("Toronto, Canada");
     assert.equal(await page.inputValue("#elev"), "0");
+    assert.equal(await text("#elevErr"), "");
 
     // coordinates typed key by key, in another zone than the device's
     await page.fill("#lat", "");
@@ -573,6 +578,60 @@ const checks = {
     await done("narrow");
   },
 
+  // ── the list of days: times never touch, whatever is switched on ──
+  async table() {
+    const june = { place: OSLO, range: { start: "2027-06-01", end: "2027-06-30", preset: "" } };
+    const long = { events: { dhuhr: { on: true, title: "Zuhr congregation downtown", alarm: "" }, maghrib: { on: true, title: "Maghrib at Masjid Al-Istiqamah", alarm: "" } } };
+    const both = { asr: "both", dhuhrEnd: "mithlain" };
+    const cases = { plain: {}, hours24: { clock: "24" }, hijri: { hijri: true }, hijri24: { hijri: true, clock: "24" }, both: { ...both, hijri: true }, all: { ...both, hijri: true, clock: "24", asrEnd: "makrooh" }, oslo: june, oslo24: { ...june, clock: "24" }, osloBoth: { ...june, ...both, hijri: true }, long, longBoth: { ...long, ...both } };
+    const bad = [];
+    await Promise.all(Object.entries(cases).map(async ([name, patch]) => {
+      const { page, done, settle } = await open(DESKTOP, { at: "2027-01-01T15:00:00-05:00", settings: saved(patch) });
+      for (const width of [320, 360, 390, 768, 960, 1024, 1100, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settle();
+        const { gap, broken } = await page.evaluate(() => {
+          const edge = (el) => { // of the text that shows
+            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
+            const list = [];
+            while (walk.nextNode()) if (!walk.currentNode.parentElement.closest(".vh")) { r.selectNode(walk.currentNode); list.push(r.getBoundingClientRect()); }
+            return list;
+          };
+          let gap = 99;
+          for (const tr of document.querySelectorAll("#times tr[data-date]")) {
+            const cells = [...tr.cells].map(edge);
+            cells.slice(1).forEach((c, i) => c.forEach((b) => cells[i].forEach((a) => { if (a.bottom - b.top > 2 && b.bottom - a.top > 2) gap = Math.min(gap, b.left - a.right); })));
+          }
+          // a heading breaks only between words, unless the name is the person's own
+          const own = ["Fajr", "Sunrise", "Dhuhr", "Maghrib", "Isha"];
+          const broken = [...document.querySelectorAll("#times thead th")].filter((th) => own.includes(th.firstChild.textContent)).filter((th) => { const r = document.createRange(); r.selectNode(th.firstChild); return r.getClientRects().length > 1; }).map((th) => th.textContent);
+          return { gap, broken };
+        });
+        if (gap < 2) bad.push(`${name} at ${width} px: two times are ${gap.toFixed(1)} px apart`);
+        if (broken.length) bad.push(`${name} at ${width} px: ${broken} breaks inside a word`);
+      }
+      await done(`table ${name}`);
+    }));
+    assert.deepEqual(bad, []);
+  },
+  async focus() {
+    for (const size of [DESKTOP, PHONE]) {
+      const { page, done, settle } = await open(size, { at: "2027-01-01T15:00:00-05:00", settings: saved() });
+      await settle();
+      await page.focus('#times tr[tabindex="0"]');
+      await page.keyboard.press("End");
+      for (let i = 0; i < 29; i++) {
+        await page.keyboard.press("ArrowUp");
+        const [top, head, bottom, foot] = await page.evaluate(() => {
+          const a = document.activeElement.getBoundingClientRect(), nav = document.getElementById("nav").getBoundingClientRect();
+          return [a.top, document.querySelector("#times th").getBoundingClientRect().bottom, a.bottom, nav.top > 100 ? nav.top : innerHeight];
+        });
+        assert.ok(top >= head - 1 && bottom <= foot + 1, `press ${i + 1} at ${size.width} px: the chosen day is hidden (${[top, head, bottom, foot]})`);
+      }
+      await done("focus");
+    }
+  },
+
   // ── the hard days: no sunrise, and the clock change ──
   async days() {
     const { page, done, text, settle, view } = await open(DESKTOP, { at: "2027-06-15T12:00:00+02:00", settings: saved({ place: { name: "Troms\u00f8, Norway", lat: 69.65, lon: 18.96, tz: "Europe/Oslo", elevation: 0 }, range: { start: "2027-06-15", end: "2027-07-14", preset: "30" } }) });
@@ -581,6 +640,7 @@ const checks = {
     assert.ok((await page.locator("#times td", { hasText: "No sunrise or sunset" }).count()) >= 28);
     await view("file");
     assert.ok(await page.isDisabled("#btnDownload"), "nothing to put in a file");
+    assert.equal(await text("#fileWhy"), "The sun doesn\u2019t rise or set on these dates, so there are no events.");
     await done("polar");
     const dst = await open(DESKTOP, { at: "2027-03-13T12:30:00-05:00", settings: saved({ range: { start: "2027-03-10", end: "2027-03-20", preset: "" } }) });
     await dst.settle();

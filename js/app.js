@@ -247,13 +247,13 @@ function drawTimes(move = false) {
   if (v.polar) {
     svg.innerHTML = ""; svg._edges = null; svg.style.setProperty("height", "0");
     lit.className = "lit off"; lit.style.removeProperty("--stripes");
-    refill($("litText"), '<p class="say">No sunrise or sunset</p><p class="left">The sun stays up or down all day, so the calendar file has no events.</p>', "data-none");
+    refill($("litText"), '<p class="say">No sunrise or sunset</p><p class="left">The sun stays up or down all day.</p>', "data-none");
     $("btnNow").hidden = true; $("ruler").innerHTML = ""; $("ruler").style.setProperty("display", "none");
   } else {
     const p = panel(v, live ? now : null);
     if (p.w) ui.shown = p.w.key;
     cast(svg, v, { cast: p.w, ghost: p.ghost, now: live ? now : null }, move);
-    const holds = p.w && p.w.kind === "prayer" && v.windows.some((x) => x.kind === "makrooh" && x.start >= p.w.start && x.end <= p.w.end);
+    const holds = p.w && p.w.kind === "prayer" && !!C.makroohIn(v, p.w);
     const ruled = !!p.w && !p.ghost && (!p.pre || holds);
     const r = ruled && ruler(p.w, v, { W: svg.clientWidth, now: p.now ?? null, s: S });
     lit.className = "lit " + (!p.w || p.ghost ? "off" : [p.w.up ? "up" : "down", p.pre ? "pre" : "", ruled ? (r.label ? "" : "tight") : "bare", !p.pre && C.isClosing(p.w, now) ? "soon" : ""].filter(Boolean).join(" "));
@@ -358,10 +358,13 @@ function drawDays(d, t0, problem) {
 // The width of a time in tabular figures, which the canvas can't set: measured on the page.
 function figures(text, size, squeeze) {
   const n = text.replace(/\D/g, "").length;
-  return (n * $("figure").getBoundingClientRect().width * size) / 2000 + (text.length - n) * measure(":", size, true) - text.length * squeeze * size;
+  return (n * $("figure").getBoundingClientRect().width * size) / 2000 + (text.length - n) * measure(":", size, true) - text.length * -squeeze * size;
 }
 // Widths for the columns: the same gap between the times everywhere, as wide as fits, and no
-// heading wider than its column.
+// heading wider than its column. Type sizes to try, largest first: [times, headings, letter
+// spacing], and the least gap that keeps two times apart.
+const SIZES = { wide: [[17, 15, 0], [15, 12, -0.02], [14, 12, -0.03]], phone: [[14, 12, -0.03], [13, 11, -0.04], [12, 10.5, -0.045]], narrow: [[12.5, 10.5, -0.045], [12, 10.5, -0.045], [11.5, 10.5, -0.045]] };
+const GAP = { wide: 9, phone: 3, narrow: 3 };
 function shareOut(cols, room) {
   const at = (g) => cols.map((c) => Math.max(c.cell + g, c.head + 5));
   const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -373,31 +376,41 @@ function shareOut(cols, room) {
 
 function buildTable(table, w, days, heads, t0) {
   const all = C.tableColumns(S, {}, w.days), phone = !wide.matches;
+  const lower = (list) => { const cols = all.filter((c) => !list.includes(c)); return { second: list, cols, h: T.halves(cols, days, S) }; };
   // on a phone the extra ends, and the second Asr, go on a second line of the row
-  const second = phone ? all.filter((c) => c.ends || (S.asr === "both" && c.key === "asr2")) : [];
-  const cols = all.filter((c) => !second.includes(c)), h = T.halves(cols, days, S);
-  const hijri = S.hijri && !!C.hijri(days[0].date), span = cols.length + 1 + (hijri && !phone ? 1 : 0);
+  const extra = all.filter((c) => c.ends || (S.asr === "both" && c.key === "asr2")), last = all.filter((c) => extra.includes(c) || c.key === "ishaEnd");
+  let second, cols, h;
+  const hijri = S.hijri && !!C.hijri(days[0].date), date = phone ? 0 : hijri ? 192 : 96;
   const cell = (t, c, half) => {
     const v = C.columnTime(t, c, S);
     if (isNaN(v)) return "\u2013";
     const p = C.clockParts(v, S.place.tz, S.clock !== "24"), rule = C.fromRule(t, c);
     return p.time + (p.half && p.half !== half ? `<span class="half">${p.half}</span>` : "") + (rule ? '<span aria-hidden="true">*</span><span class="vh"> set by a rule</span>' : "");
   };
-  const room = ($("days").clientWidth || innerWidth - 32) - (phone ? 0 : hijri ? 192 : 96);
+  const full = $("days").clientWidth || innerWidth - 32, room = phone ? full * 0.855 : full - date;
   const cellWidth = (t, c, i, size, squeeze) => {
     const v = C.columnTime(t, c, S);
     if (isNaN(v)) return 0;
     const p = C.clockParts(v, S.place.tz, S.clock !== "24");
     return figures(p.time, size, squeeze) + (p.half && p.half !== h.main[i] ? measure(p.half, size * 0.68, true) + size * 0.1 : 0) + (C.fromRule(t, c) ? measure("*", size, true) : 0);
   };
-  const fit = (size, head, squeeze) => shareOut(cols.map((c, i) => ({
-    cell: Math.max(...days.map((t) => cellWidth(t, c, i, size, squeeze))),
-    head: Math.max(...T.typographic(c.label).split(/\s+/).map((x) => measure(x, head, true))),
-  })), phone ? room * 0.855 : room);
-  let widths = phone ? (innerWidth < 360 ? fit(12.5, 10.5, 0.045) : fit(14, 12, 0.03)) : fit(17, 15, 0);
-  const dense = widths.gap < (phone ? 3 : 9);
-  if (dense) widths = phone ? fit(12, 10.5, 0.045) : fit(15, 12, 0.02);
-  table.classList.toggle("dense", dense);
+  // a long name of your own breaks rather than push the times together
+  const plain = C.tableColumns({ ...S, events: C.defaultSettings().events }, {}, w.days).flatMap((c) => T.typographic(c.label).split(/\s+/));
+  const fit = ([size, head, squeeze]) => {
+    const most = Math.max(...plain.map((x) => measure(x, head, true)));
+    return shareOut(cols.map((c, i) => ({
+      cell: Math.max(...days.map((t) => cellWidth(t, c, i, size, squeeze))),
+      head: Math.min(most, Math.max(...T.typographic(c.label).split(/\s+/).map((x) => measure(x, head, true)))),
+    })), room);
+  };
+  const sort = phone ? (innerWidth < 360 ? "narrow" : "phone") : "wide";
+  let widths, size;
+  search: for (const list of phone ? [extra, last] : [[], extra, last]) {
+    ({ second, cols, h } = lower(list));
+    for (size of SIZES[sort]) if ((widths = fit(size)).gap >= GAP[sort]) break search;
+  }
+  const span = cols.length + 1 + (hijri && !phone ? 1 : 0);
+  ["--cell", "--head", "--squeeze"].forEach((k, i) => table.style.setProperty(k, size[i] + (i < 2 ? "px" : "em")));
   let html = `<caption class="vh">Opening times</caption><thead><tr><th scope="col"><span class="vh">Date</span></th>${hijri && !phone ? '<th scope="col" class="hj"><span class="vh">Hijri date</span></th>' : ""}${cols.map((c, i) => `<th scope="col">${esc(c.label)}${!h.main[i] ? "" : h.show[i] ? `<small>${h.main[i]}</small>` : `<span class="vh"> ${h.main[i]}</span>`}</th>`).join("")}</tr></thead><tbody>`;
   let month = days[0].date.slice(0, 7), rules = false, dark = false, hm = 0, first = true;
   for (const t of days) {
@@ -409,7 +422,8 @@ function buildTable(table, w, days, heads, t0) {
     const hj = hijri ? C.hijri(d) : null, name = hj && C.HIJRI_MONTHS[hj.month - 1];
     const says = `${T.longDate(d, t0)}${hj ? `, ${hj.day} ${name}` : ""}${d === t0 ? ", today" : ""}${t.polar ? "" : second.map((c) => `, ${esc(c.label)} ${T.time(C.columnTime(t, c, S), S)}`).join("")}`;
     const label = `${T.weekdayShort(d)} ${T.dayNumber(d)}`;
-    html += `<tr class="${C.weekday(d) === 5 ? "fri" : ""}${first ? " first" : ""}" data-date="${d}"${d === t0 ? ' aria-current="date"' : ""}><td><span class="vh">${says}</span><span aria-hidden="true"${d === t0 ? ' class="tod"' : ""}>${label}</span>${phone && hj && hj.day === 1 ? `<small aria-hidden="true">1 ${name}</small>` : ""}</td>`;
+    const turn = phone && hj && hj.day === 1;
+    html += `<tr class="${C.weekday(d) === 5 ? "fri" : ""}${first ? " first" : ""}${turn ? " turn" : ""}" data-date="${d}"${d === t0 ? ' aria-current="date"' : ""}><td><span class="vh">${says}</span><span aria-hidden="true"${d === t0 ? ' class="tod"' : ""}>${label}</span>${turn ? `<small aria-hidden="true">1 ${name}</small>` : ""}</td>`;
     if (hijri && !phone) { html += `<td class="hj" aria-hidden="true">${hj.day}${hj.month !== hm ? " " + name : ""}</td>`; hm = hj.month; }
     first = false;
     if (t.polar) { html += `<td class="words" colspan="${cols.length}">No sunrise or sunset</td></tr>`; continue; }
@@ -419,6 +433,7 @@ function buildTable(table, w, days, heads, t0) {
   }
   table.innerHTML = html + "</tbody>";
   $$("th:not(.hj)", table).slice(1).forEach((th, i) => th.style.setProperty("width", `${widths.list[i].toFixed(2)}px`));
+  table.style.setProperty("--thead", `${Math.ceil(table.tHead.getBoundingClientRect().height)}px`);
   notes($("tableNotes"), [rules && ruleLine(dark), ...noteLines(w.notes, true)]);
 }
 
@@ -452,7 +467,10 @@ const ALARMS = [["", "No reminder"], ["0", "At start"], ["5", "5 minutes before"
 function whyNot(list) {
   const p = blocked();
   if (p.day) return p.day.key === "tz" && !S.place.tz ? "Waiting for the time zone." : p.day.text;
-  return p.range || (list && !list.length ? "No events are switched on." : "");
+  if (p.range || !list || list.length) return p.range || "";
+  if (!C.EVENTS.some((e) => S.events[e.key].on && (e.key === "asr" ? S.asr !== "both" : /^asr\d/.test(e.key) ? S.asr === "both" : true))) return "No events are switched on.";
+  const w = theDays();
+  return w.notes.polar.length === w.days.length ? "The sun doesn\u2019t rise or set on these dates, so there are no events." : "The events that are switched on have no time on these dates.";
 }
 function drawFile() {
   const ready = !blocked().any, list = ready ? once("events", "", () => C.events(S, theDays())) : null;
@@ -684,7 +702,7 @@ function drawPlace() {
     $("lat").value = p.lat === null ? "" : p.lat;
     $("lon").value = p.lon === null ? "" : p.lon;
   }
-  if (on !== $("elev")) { $("elev").value = p.elevation || 0; $("elevErr").textContent = ""; $("elev").setAttribute("aria-invalid", "false"); }
+  if (on !== $("elev")) { $("elev").value = p.elevation || 0; $("elevErr").textContent = $("elev")._kept || ""; $("elev").setAttribute("aria-invalid", String(!!$("elev")._kept)); }
   fillZones();
   $$("#pane-place > [data-zone-ask]")[0].hidden = !ask;
   $("tzField").hidden = ask;
@@ -789,6 +807,7 @@ function nearest(lat, lon, km = 25) {
 }
 // Every place goes through here. Elevation belongs to the place it was given for.
 function setPlace(name, lat, lon, tz, from = "") {
+  $("elev")._kept = "";
   S.place = { name, lat, lon, tz, elevation: isNear(S.place, lat, lon) ? S.place.elevation || 0 : 0 };
   zoneFrom = from;
   coordsBad = false;
@@ -930,7 +949,7 @@ function reset() {
   zoneChosen = coordsBad = false;
   $("mineFajr").value = $("mineIsha").value = "";
   $$("[data-city]").forEach((b) => b._clear());
-  $$(".step input").forEach((i) => { i._kept = ""; });
+  $$(".step input, #elev").forEach((i) => { i._kept = ""; });
   ui.day = ui.pick = null;
   changed();
   $("btnReset").focus({ preventScroll: true });
@@ -1050,6 +1069,7 @@ function wire() {
     else if (t.id === "mineFajr" || t.id === "mineIsha") drawMethod();
     else if (t.id === "elev") {
       const v = t.value.trim() === "" ? 0 : +t.value, ok = v >= 0 && v <= 9000;
+      t._kept = ok ? "" : `Use 0 to 9000 metres. It\u2019s still ${S.place.elevation || 0}.`;
       $("elevErr").textContent = ok ? "" : "Use 0 to 9000 metres.";
       t.setAttribute("aria-invalid", String(!ok));
       if (ok && placed()) { S.place.elevation = v; later(); }

@@ -171,6 +171,7 @@ function layout(s, w, opts) {
       const shift = i ? C.clockShift(t.date, s) : 0;
       if (shift) p.notes.push(...lines(`The dashed line is where clocks go ${shift > 0 ? "forward" : "back"} ${Math.abs(shift) === 60 ? "1 hour" : Math.abs(shift) + " minutes"}, on ${T.monthDay(t.date, t.date)}.`));
     });
+    if (p.days.some((t) => !t.polar && cols.some((c) => isNaN(C.columnTime(t, c, s))))) p.notes.push(...lines("A dash means that the sky gives no such time that day."));
     p.notes.push("areeb-ece.github.io/PrayerCalendar");
   }
   const foot = Math.max(3, ...sheets.map((p) => p.notes.length));
@@ -205,7 +206,8 @@ function layout(s, w, opts) {
   };
   for (const p of sheets) p.halves = T.halves(cols, p.days, s);
   let fs = many ? Math.max(11.5, 15 - 0.9 * nx) : 15.5, z = sizes(fs);
-  while (fs > 5 && z.left + z.total + 8 * cols.length > avail) z = sizes((fs -= 0.25));
+  let least = 8; // a closer gap first, then smaller type
+  while (fs > 5 && z.left + z.total + least * cols.length > avail) { if (least > 5) least -= 0.5; else z = sizes((fs -= 0.25)); }
   const gap = (avail - z.left - z.total) / cols.length;
   let at = M + z.left;
   for (const e of z.each) { at += gap + e.w; e.x = at - e.tail; e.room = e.w - e.tail + gap - 4; }
