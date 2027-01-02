@@ -224,7 +224,7 @@ body.has-nav { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
 .tt td:first-child small { display: block; }
 .tt tr.turn td { vertical-align: baseline; padding-block: var(--s2) 6px; }  /* the Hijri month runs on under the times */
 .tt td .half { font-size: .68em; letter-spacing: 0; margin-inline-start: .15em; color: inherit; }
-.tt tbody tr[data-date] { cursor: pointer; scroll-margin-top: var(--thead); scroll-margin-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
+.tt tbody tr[data-date] { cursor: pointer; }
 .tt tr.fri td { border-top: 1px solid var(--ink); }
 .tt tr.first td { border-top: 0; }
 .tt tr.fri td:first-child, .tt tr[aria-selected="true"] td { font-weight: 700; }
@@ -345,7 +345,6 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-n
   .two { --side: clamp(320px, 25vw + 80px, 400px); --between: clamp(40px, 12.5vw - 80px, 80px); padding-block: var(--s7) var(--s8); }
   .months { max-width: 320px; }
   .tt td { height: 38px; }
-  .tt tbody tr[data-date] { scroll-margin-bottom: 0; }
   .tt th { letter-spacing: 0; padding-block: 10px; }
   .tt th small { font-size: var(--t-note); }
   .tt th:first-child { width: 96px; }

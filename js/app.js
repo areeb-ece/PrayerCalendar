@@ -433,7 +433,6 @@ function buildTable(table, w, days, heads, t0) {
   }
   table.innerHTML = html + "</tbody>";
   $$("th:not(.hj)", table).slice(1).forEach((th, i) => th.style.setProperty("width", `${widths.list[i].toFixed(2)}px`));
-  table.style.setProperty("--thead", `${Math.ceil(table.tHead.getBoundingClientRect().height)}px`);
   notes($("tableNotes"), [rules && ruleLine(dark), ...noteLines(w.notes, true)]);
 }
 
@@ -445,7 +444,15 @@ function toDay(d, { focus = false } = {}) {
   ui.day = d === homeDay() ? null : d;
   if (ui.month) ui.month = d.slice(0, 7);
   drawTimes(true);
-  if (focus) { const tr = $("times").querySelector(`tr[data-date="${d}"]`); if (tr) { tr.focus({ preventScroll: true }); tr.scrollIntoView({ block: "nearest" }); } }
+  if (focus) { const tr = $("times").querySelector(`tr[data-date="${d}"]`); if (tr) { tr.focus({ preventScroll: true }); showRow(tr); } }
+}
+// Brings a day clear of the headings that stick over it and the phone's navigation. Measured
+// here because older browsers don't apply scroll-margin to table rows.
+function showRow(tr) {
+  const r = tr.getBoundingClientRect(), nav = $("nav").getBoundingClientRect();
+  const top = $("times").tHead.getBoundingClientRect().height, foot = wide.matches || getComputedStyle($("nav")).position !== "fixed" ? innerHeight : nav.top;
+  if (r.top < top) scrollBy(0, r.top - top);
+  else if (r.bottom > foot) scrollBy(0, r.bottom - foot);
 }
 // Brings the day's heading, and so the light under it, into view.
 const toPanel = () => scrollTo({ top: Math.max(0, $$(".day")[0].getBoundingClientRect().top + scrollY - 8), behavior: calm.matches ? "auto" : "smooth" });
@@ -1083,6 +1090,7 @@ function wire() {
   document.addEventListener("focusin", (e) => {
     const t = e.target;
     if (t.matches(".step input")) { t.value = String(getNum(t.id)); t.select(); }
+    if (t.matches("#times tr[data-date]:focus-visible")) showRow(t);
     // the time left, for a screen reader: as of now
     const l = $("lit");
     if (ui.view === "times" && l._count && $("countSay")) $("countSay").textContent = l._count(Date.now());
